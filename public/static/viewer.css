@@ -1,0 +1,135 @@
+/* ═══════════════════════════════════════════════════════════
+   QR EXPERIENCE CREATOR — VIEWER STYLES
+   ═══════════════════════════════════════════════════════════ */
+
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+
+html, body {
+  width: 100%; height: 100dvh;
+  overflow: hidden;
+  font-family: 'Poppins', sans-serif;
+  background: #000;
+}
+
+#viewer-app {
+  width: 100%; height: 100dvh;
+  position: relative;
+  overflow: hidden;
+}
+
+/* ─── PAGINE ─────────────────────────────────────────────── */
+.viewer-page {
+  position: absolute;
+  inset: 0;
+  display: none;
+  overflow: hidden;
+}
+.viewer-page.active { display: block; }
+.viewer-page.entering { animation: pageEnter 0.5s ease forwards; }
+.viewer-page.leaving  { animation: pageLeave 0.5s ease forwards; }
+
+@keyframes pageEnter { from{opacity:0;transform:translateX(100%)} to{opacity:1;transform:translateX(0)} }
+@keyframes pageLeave { from{opacity:1;transform:translateX(0)} to{opacity:0;transform:translateX(-100%)} }
+
+.page-bg {
+  position: absolute;
+  inset: 0;
+}
+
+/* ─── ELEMENTI ───────────────────────────────────────────── */
+.viewer-element {
+  position: absolute;
+  transform-origin: center center;
+}
+
+.el-text {
+  color: white;
+  font-size: 22px;
+  font-weight: 700;
+  text-align: center;
+  white-space: pre-wrap;
+  line-height: 1.3;
+  cursor: default;
+}
+
+.el-image {
+  max-width: 200px;
+  max-height: 200px;
+  border-radius: 8px;
+  object-fit: cover;
+  display: block;
+}
+
+.el-button {
+  background: rgba(255,255,255,0.25);
+  border: 2px solid rgba(255,255,255,0.5);
+  color: white;
+  padding: 12px 24px;
+  border-radius: 50px;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+  white-space: nowrap;
+  transition: transform 0.1s;
+  font-family: inherit;
+}
+.el-button:active { transform: scale(0.95); }
+
+.el-sticker { font-size: 48px; line-height: 1; }
+
+/* ─── ANIMAZIONI ─────────────────────────────────────────── */
+@keyframes fadeIn    { from{opacity:0} to{opacity:1} }
+@keyframes slideUp   { from{opacity:0;transform:translateY(30px)} to{opacity:1;transform:translateY(0)} }
+@keyframes bounceIn  { 0%{transform:scale(0)} 60%{transform:scale(1.15)} 100%{transform:scale(1)} }
+@keyframes zoomIn    { from{opacity:0;transform:scale(0.5)} to{opacity:1;transform:scale(1)} }
+@keyframes pulsate   { 0%,100%{transform:scale(1)} 50%{transform:scale(1.08)} }
+@keyframes shakeEl   { 0%,100%{transform:translateX(0)} 25%{transform:translateX(-6px)} 75%{transform:translateX(6px)} }
+
+.anim-fadeIn   { animation: fadeIn 0.8s ease both; }
+.anim-slideUp  { animation: slideUp 0.7s ease both; }
+.anim-bounce   { animation: bounceIn 0.9s both; }
+.anim-zoomIn   { animation: zoomIn 0.7s ease both; }
+.anim-pulse    { animation: pulsate 1.5s ease infinite; }
+.anim-shake    { animation: shakeEl 0.5s ease; }
+
+/* ─── PARTICELLE ─────────────────────────────────────────── */
+.particle {
+  position: fixed;
+  pointer-events: none;
+  z-index: 9999;
+  animation: particleFly 1.2s ease-out forwards;
+}
+@keyframes particleFly {
+  0%   { opacity: 1; transform: translate(0,0) scale(1) rotate(0deg); }
+  100% { opacity: 0; transform: translate(var(--tx), var(--ty)) scale(0) rotate(360deg); }
+}
+
+/* ─── PROGRESS DOTS ──────────────────────────────────────── */
+#page-dots {
+  position: fixed;
+  bottom: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 7px;
+  z-index: 100;
+}
+.page-dot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: rgba(255,255,255,0.3);
+  transition: all 0.3s;
+}
+.page-dot.active {
+  background: white;
+  width: 20px;
+  border-radius: 4px;
+}
+
+/* ─── TYPEWRITER ─────────────────────────────────────────── */
+.typewriter-cursor::after {
+  content: '|';
+  animation: blink 0.7s step-end infinite;
+}
+@keyframes blink { 50%{opacity:0} }
