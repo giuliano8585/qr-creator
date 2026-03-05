@@ -35,6 +35,7 @@ function createPage(num) {
   return {
     id: 'page-' + num,
     background: { type: 'gradient', value: 'linear-gradient(135deg,#667eea,#764ba2)' },
+    transitionEffect: 'slide',
     elements: [],
   };
 }
@@ -1086,6 +1087,32 @@ function buildBgPanelHTML() {
     ${bg.value ? `<div style="margin-top:8px;border-radius:12px;overflow:hidden;height:80px"><img src="${bg.value}" style="width:100%;height:100%;object-fit:cover"></div>` : ''}
   </div>
   ` : ''}
+
+  <div class="prop-group" style="margin-top:12px">
+    <div class="prop-label" style="margin-bottom:8px"><i class="fas fa-magic" style="margin-right:6px"></i>Effetto transizione pagina</div>
+    <div class="transition-presets">
+      ${[
+        { id:'slide',       icon:'📱', label:'Solo slide' },
+        { id:'hearts',      icon:'❤️',   label:'Cuori' },
+        { id:'roses',       icon:'🌹',   label:'Rose' },
+        { id:'kisses',      icon:'💋',   label:'Baci' },
+        { id:'confetti',    icon:'🎊',   label:'Coriandoli' },
+        { id:'stars',       icon:'⭐',   label:'Stelle' },
+        { id:'fireworks',   icon:'🎆',   label:'Fuochi' },
+        { id:'bubbles',     icon:'🫧',   label:'Bolle' },
+        { id:'snow',        icon:'❄️',   label:'Neve' },
+        { id:'butterflies', icon:'🦋',   label:'Farfalle' },
+        { id:'celebration', icon:'🎉',   label:'Party' },
+      ].map(fx => `
+        <div class="transition-preset ${page.transitionEffect===fx.id?'active':''}" 
+             onclick="window.EditorAPI.setTransitionEffect('${fx.id}')" 
+             title="${fx.label}">
+          <span style="font-size:20px">${fx.icon}</span>
+          <span style="font-size:9px;margin-top:2px">${fx.label}</span>
+        </div>
+      `).join('')}
+    </div>
+  </div>
   `;
 }
 
@@ -1406,6 +1433,11 @@ window.EditorAPI = {
   openStickerPanel,
   setBgType,
   setBg,
+  setTransitionEffect: (fx) => {
+    const page = getPage();
+    page.transitionEffect = fx;
+    openBgPanel(); // refresh pannello
+  },
   setProp: (key, value) => {
     if (!STATE.selectedElement) return;
     const el = getElement(STATE.selectedElement);

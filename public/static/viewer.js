@@ -263,6 +263,13 @@
     const to   = document.getElementById('viewer-page-' + idx);
     if (!to) { isNavigating = false; return; }
 
+    // Effetto transizione della pagina destinazione
+    const targetPage = pages[idx];
+    const fx = (targetPage && targetPage.transitionEffect) || 'slide';
+
+    // Lancia l'effetto visivo subito
+    launchTransitionEffect(fx);
+
     // Animazione uscita
     from.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
     from.style.opacity = '0';
@@ -296,6 +303,86 @@
       updateDots();
       animatePage(idx);
     }, 350);
+  }
+
+  // ─── TRANSITION EFFECTS ────────────────────────────────────
+  const TRANSITION_FX = {
+    slide:      null,  // solo slide, nessun extra
+    hearts:     { emojis: ['❤️','💕','💖','💗','💝','🩷'], count: 20, from: 'top',    dur: [1.2, 2.0] },
+    roses:      { emojis: ['🌹','🌸','🌺','🌼','💐'],      count: 18, from: 'top',    dur: [1.4, 2.2] },
+    confetti:   { emojis: ['🎊','🎉','✨','🎈','🎀','🥳'], count: 25, from: 'top',    dur: [1.0, 1.8] },
+    stars:      { emojis: ['⭐','🌟','✨','💫','🌠'],       count: 22, from: 'top',    dur: [0.9, 1.7] },
+    kisses:     { emojis: ['💋','😘','🥰','😍','💄'],       count: 16, from: 'top',    dur: [1.3, 2.0] },
+    bubbles:    { emojis: ['🫧','💧','🔵','⚪','🫙'],       count: 18, from: 'bottom', dur: [1.5, 2.5] },
+    fireworks:  { emojis: ['🎆','🎇','✨','💥','🌟','🎊'],  count: 24, from: 'center', dur: [0.8, 1.4] },
+    snow:       { emojis: ['❄️','⛄','🌨️','🏔️','🤍'],      count: 20, from: 'top',    dur: [1.8, 3.0] },
+    butterflies:{ emojis: ['🦋','🌸','🌺','🌻','🌈'],       count: 14, from: 'sides',  dur: [1.6, 2.8] },
+    celebration:{ emojis: ['🎉','🥂','🎊','🍾','🎂','🎁'],  count: 22, from: 'top',    dur: [1.1, 1.9] },
+  };
+
+  function launchTransitionEffect(fx) {
+    if (fx === 'slide' || fx === 'none' || !fx) return;
+    const cfg = TRANSITION_FX[fx];
+    if (!cfg) return;
+
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+
+    for (let i = 0; i < cfg.count; i++) {
+      setTimeout(() => {
+        const el = document.createElement('div');
+        el.className = 'transition-particle';
+        el.textContent = cfg.emojis[Math.floor(Math.random() * cfg.emojis.length)];
+        const size = 18 + Math.random() * 20;
+        el.style.fontSize = size + 'px';
+
+        let startX, startY, endX, endY;
+
+        if (cfg.from === 'top') {
+          startX = Math.random() * vw;
+          startY = -size;
+          endX   = startX + (Math.random() - 0.5) * 120;
+          endY   = vh + size;
+        } else if (cfg.from === 'bottom') {
+          startX = Math.random() * vw;
+          startY = vh + size;
+          endX   = startX + (Math.random() - 0.5) * 120;
+          endY   = -size;
+        } else if (cfg.from === 'center') {
+          startX = vw / 2;
+          startY = vh / 2;
+          const angle = Math.random() * Math.PI * 2;
+          const dist  = 200 + Math.random() * 300;
+          endX = startX + Math.cos(angle) * dist;
+          endY = startY + Math.sin(angle) * dist;
+        } else if (cfg.from === 'sides') {
+          const fromLeft = Math.random() > 0.5;
+          startX = fromLeft ? -size : vw + size;
+          startY = Math.random() * vh;
+          endX   = fromLeft ? vw + size : -size;
+          endY   = startY + (Math.random() - 0.5) * vh * 0.6;
+        }
+
+        const dur = cfg.dur[0] + Math.random() * (cfg.dur[1] - cfg.dur[0]);
+        const delay = Math.random() * 0.4;
+        const rot = (Math.random() - 0.5) * 720;
+
+        el.style.cssText = `
+          position: fixed;
+          left: ${startX}px;
+          top:  ${startY}px;
+          font-size: ${size}px;
+          pointer-events: none;
+          z-index: 99999;
+          --ex: ${endX - startX}px;
+          --ey: ${endY - startY}px;
+          --rot: ${rot}deg;
+          animation: transParticleFall ${dur}s ease-in ${delay}s forwards;
+        `;
+        document.body.appendChild(el);
+        setTimeout(() => el.remove(), (dur + delay + 0.3) * 1000);
+      }, i * 40);
+    }
   }
 
   function updateDots() {

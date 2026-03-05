@@ -138,3 +138,19 @@ html, body {
   animation: blink 0.7s step-end infinite;
 }
 @keyframes blink { 50%{opacity:0} }
+
+/* ─── TRANSIZIONE PAGINA: PARTICELLE EMOJI ─────────────── */
+.transition-particle {
+  position: fixed;
+  pointer-events: none;
+  z-index: 99999;
+  will-change: transform, opacity;
+  animation: transParticleFall 1.6s ease-in forwards;
+}
+
+@keyframes transParticleFall {
+  0%   { opacity: 0;   transform: translate(0, 0)            rotate(0deg)    scale(0.4); }
+  15%  { opacity: 1;   transform: translate(calc(var(--ex)*0.15), calc(var(--ey)*0.15)) rotate(calc(var(--rot)*0.15)) scale(1); }
+  85%  { opacity: 0.8; transform: translate(calc(var(--ex)*0.85), calc(var(--ey)*0.85)) rotate(calc(var(--rot)*0.85)) scale(0.9); }
+  100% { opacity: 0;   transform: translate(var(--ex), var(--ey)) rotate(var(--rot)) scale(0.2); }
+}
