@@ -8,6 +8,7 @@
   if (!project) return;
 
   let currentPage = 0;
+  let isNavigating = false;
   const pages = project.pages || [];
 
   // ─── INIT ──────────────────────────────────────────────────
@@ -15,19 +16,23 @@
     const app = document.getElementById('viewer-app');
     app.innerHTML = '';
 
-    // Sfondo pagine
     pages.forEach((page, i) => {
       const pageEl = document.createElement('div');
       pageEl.className = 'viewer-page' + (i === 0 ? ' active' : '');
       pageEl.id = 'viewer-page-' + i;
 
+      // Sfondo
       const bg = document.createElement('div');
       bg.className = 'page-bg';
       applyBackground(bg, page.background);
       pageEl.appendChild(bg);
 
+      // Layer elementi
       const elemLayer = document.createElement('div');
-      elemLayer.style.cssText = 'position:absolute;inset:0;';
+      elemLayer.className = 'elements-layer';
+      // pointer-events:auto: il layer passa i click agli elementi figli
+      elemLayer.style.cssText = 'position:absolute;inset:0;pointer-events:auto;';
+
       page.elements.forEach(el => {
         const elNode = buildViewerElement(el);
         if (elNode) elemLayer.appendChild(elNode);
@@ -36,7 +41,7 @@
       app.appendChild(pageEl);
     });
 
-    // Dots di navigazione
+    // Dots navigazione
     if (pages.length > 1) {
       const dots = document.createElement('div');
       dots.id = 'page-dots';
@@ -68,11 +73,15 @@
     const wrapper = document.createElement('div');
     wrapper.className = 'viewer-element';
     wrapper.id = 'vel-' + el.id;
+
+    // IMPORTANTE: non mettere opacity:0 qui — viene gestita da animatePage
+    // pointer-events:auto per assicurarsi che i click passino
     wrapper.style.cssText = `
       left: ${el.x}px;
       top:  ${el.y}px;
       transform: rotate(${el.rotation || 0}deg) scale(${el.scale || 1});
       transform-origin: center center;
+      pointer-events: auto;
       opacity: 0;
     `;
 
@@ -81,7 +90,8 @@
     if (el.type === 'text') {
       const t = document.createElement('div');
       t.className = 'el-text';
-      t.textContent = p.text || 'Testo';
+      // Typewriter: il testo vero viene animato, metti stringa vuota
+      t.textContent = (p.animation === 'typewriter') ? '' : (p.text || 'Testo');
       t.style.cssText = `
         font-size: ${p.fontSize || 22}px;
         color: ${p.color || '#ffffff'};
@@ -94,22 +104,25 @@
         word-break: break-word;
         white-space: pre-wrap;
         line-height: 1.3;
+        pointer-events: none;
       `;
       wrapper.appendChild(t);
       wrapper.dataset.anim = p.animation || 'fadeIn';
-      wrapper.dataset.animType = 'text';
-      if (p.animation === 'typewriter') wrapper.dataset.typewriterText = p.text || '';
+      wrapper.dataset.fullText = p.text || '';
 
     } else if (el.type === 'image') {
       const img = document.createElement('img');
       img.className = 'el-image';
       img.src = p.src || '';
+      img.draggable = false;
       img.style.cssText = `
         width: ${p.width || 160}px;
         height: ${p.height || 160}px;
         border-radius: ${p.rounded ? '50%' : (p.radius || 8) + 'px'};
         object-fit: cover;
         box-shadow: ${p.shadow ? '0 8px 24px rgba(0,0,0,0.4)' : 'none'};
+        display: block;
+        pointer-events: none;
       `;
       wrapper.appendChild(img);
       wrapper.dataset.anim = p.animation || 'fadeIn';
@@ -124,10 +137,25 @@
         border-color: ${p.borderColor || 'rgba(255,255,255,0.5)'};
         font-size: ${p.fontSize || 15}px;
         font-family: '${p.fontFamily || 'Poppins'}', sans-serif;
-        border-radius: ${p.pill ? '50px' : '12px'};
+        border-radius: ${p.pill !== false ? '50px' : '12px'};
         padding: 12px ${p.paddingX || 24}px;
+        cursor: pointer;
+        pointer-events: auto;
+        position: relative;
+        z-index: 10;
       `;
-      btn.addEventListener('click', () => handleButtonClick(btn, el));
+      // Click handler direttamente sul bottone
+      btn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        handleButtonClick(btn, el);
+      });
+      // Touch handler per mobile
+      btn.addEventListener('touchend', (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        handleButtonClick(btn, el);
+      }, { passive: false });
+
       wrapper.appendChild(btn);
       wrapper.dataset.anim = p.animation || 'fadeIn';
 
@@ -135,7 +163,7 @@
       const s = document.createElement('div');
       s.className = 'el-sticker';
       s.textContent = p.emoji || '❤️';
-      s.style.fontSize = (p.size || 48) + 'px';
+      s.style.cssText = `font-size:${p.size || 48}px; pointer-events:none;`;
       wrapper.appendChild(s);
       wrapper.dataset.anim = p.animation || 'bounceIn';
     }
@@ -151,24 +179,44 @@
     const elements = pageEl.querySelectorAll('.viewer-element');
     elements.forEach((el, i) => {
       const anim = el.dataset.anim || 'fadeIn';
-      const delay = i * 200;
+      const delay = i * 180;
+
+      // Reset: parte invisibile
+      el.style.opacity = '0';
+      // Rimuovi animazioni precedenti
+      el.style.animation = 'none';
+      el.classList.remove(
+        'anim-fadeIn','anim-slideUp','anim-bounce',
+        'anim-zoomIn','anim-pulse','anim-shake'
+      );
 
       setTimeout(() => {
-        el.style.opacity = '1';
         if (anim === 'typewriter') {
+          el.style.opacity = '1';
           const textEl = el.querySelector('.el-text');
-          const fullText = el.dataset.typewriterText || textEl.textContent;
+          const fullText = el.dataset.fullText || '';
           textEl.textContent = '';
           textEl.classList.add('typewriter-cursor');
           let idx = 0;
           const interval = setInterval(() => {
-            textEl.textContent += fullText[idx++];
-            if (idx >= fullText.length) {
+            if (idx < fullText.length) {
+              textEl.textContent += fullText[idx++];
+            } else {
               clearInterval(interval);
               textEl.classList.remove('typewriter-cursor');
             }
-          }, 60);
+          }, 55);
+
+        } else if (anim === 'pulse') {
+          // Pulse: mostra subito e applica animazione infinita
+          el.style.opacity = '1';
+          el.style.animation = '';
+          el.classList.add('anim-pulse');
+
         } else {
+          // Altre animazioni: mostra e applica classe
+          el.style.opacity = '1';
+          el.style.animation = '';
           el.classList.add('anim-' + anim);
         }
       }, delay);
@@ -177,42 +225,73 @@
 
   // ─── HANDLE BUTTON CLICK ───────────────────────────────────
   function handleButtonClick(btnEl, el) {
+    if (isNavigating) return; // evita doppi click
     const p = el.props || {};
 
+    // Feedback visivo immediato
+    btnEl.style.transform = 'scale(0.93)';
+    setTimeout(() => { btnEl.style.transform = ''; }, 120);
+
     // Suono
-    if (p.sound) playSound(p.sound);
+    if (p.sound && p.sound !== 'none') playSound(p.sound);
 
     // Effetto particelle
     const rect = btnEl.getBoundingClientRect();
     const cx = rect.left + rect.width / 2;
     const cy = rect.top + rect.height / 2;
-    if (p.effect) spawnEffect(p.effect, cx, cy);
+    if (p.effect && p.effect !== 'none') spawnEffect(p.effect, cx, cy);
 
-    // Azione
-    if (p.action === 'navigate' && p.targetPage !== undefined) {
-      const target = parseInt(p.targetPage) - 1;
-      if (target >= 0 && target < pages.length) {
-        navigateTo(target);
+    // Azione — piccolo delay per dare tempo all'effetto visivo
+    setTimeout(() => {
+      if (p.action === 'navigate' && p.targetPage != null) {
+        const target = parseInt(p.targetPage) - 1;
+        if (target >= 0 && target < pages.length && target !== currentPage) {
+          navigateTo(target);
+        }
+      } else if (p.action === 'link' && p.url) {
+        window.open(p.url, '_blank');
       }
-    } else if (p.action === 'link' && p.url) {
-      window.open(p.url, '_blank');
-    }
+    }, 80);
   }
 
   // ─── NAVIGATE ──────────────────────────────────────────────
   function navigateTo(idx) {
-    if (idx === currentPage) return;
+    if (isNavigating || idx === currentPage) return;
+    isNavigating = true;
+
     const from = document.getElementById('viewer-page-' + currentPage);
     const to   = document.getElementById('viewer-page-' + idx);
-    if (!to) return;
+    if (!to) { isNavigating = false; return; }
 
-    from.style.animation = 'pageLeave 0.4s ease forwards';
+    // Animazione uscita
+    from.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
+    from.style.opacity = '0';
+    from.style.transform = 'translateX(-30px)';
+
     setTimeout(() => {
       from.classList.remove('active');
-      from.style.animation = '';
+      from.style.transition = '';
+      from.style.opacity = '';
+      from.style.transform = '';
+
       to.classList.add('active');
-      to.style.animation = 'pageEnter 0.4s ease forwards';
-      setTimeout(() => { to.style.animation = ''; }, 400);
+      to.style.opacity = '0';
+      to.style.transform = 'translateX(30px)';
+      to.style.transition = 'opacity 0.35s ease, transform 0.35s ease';
+
+      requestAnimationFrame(() => {
+        requestAnimationFrame(() => {
+          to.style.opacity = '1';
+          to.style.transform = 'translateX(0)';
+          setTimeout(() => {
+            to.style.transition = '';
+            to.style.opacity = '';
+            to.style.transform = '';
+            isNavigating = false;
+          }, 380);
+        });
+      });
+
       currentPage = idx;
       updateDots();
       animatePage(idx);
@@ -229,58 +308,58 @@
   function playSound(soundName) {
     try {
       const ctx = new (window.AudioContext || window.webkitAudioContext)();
-      const sounds = {
-        romantic:  () => playTone(ctx, [523, 659, 784], [0, 0.15, 0.3], 0.3),
-        festive:   () => playTone(ctx, [784, 988, 1047], [0, 0.1, 0.2], 0.25),
-        magic:     () => playTone(ctx, [1047, 1319, 1568], [0, 0.08, 0.16], 0.2),
-        message:   () => playTone(ctx, [880, 1109], [0, 0.1], 0.3),
-        pop:       () => playTone(ctx, [1500, 800], [0, 0.05], 0.2),
+      const presets = {
+        romantic: { freqs:[523,659,784],   times:[0,0.15,0.3],  dur:0.35, type:'sine'     },
+        festive:  { freqs:[784,988,1047],  times:[0,0.1,0.2],   dur:0.28, type:'triangle' },
+        magic:    { freqs:[1047,1319,1568],times:[0,0.08,0.16], dur:0.25, type:'sine'     },
+        message:  { freqs:[880,1109],      times:[0,0.1],        dur:0.3,  type:'sine'     },
+        pop:      { freqs:[1500,800],      times:[0,0.05],       dur:0.2,  type:'square'   },
       };
-      if (sounds[soundName]) sounds[soundName]();
+      const s = presets[soundName];
+      if (!s) return;
+      s.freqs.forEach((freq, i) => {
+        const osc  = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.frequency.value = freq;
+        osc.type = s.type;
+        const t0 = ctx.currentTime + s.times[i];
+        gain.gain.setValueAtTime(0.28, t0);
+        gain.gain.exponentialRampToValueAtTime(0.001, t0 + s.dur);
+        osc.start(t0);
+        osc.stop(t0 + s.dur + 0.05);
+      });
     } catch(e) {}
-  }
-
-  function playTone(ctx, freqs, times, dur) {
-    freqs.forEach((freq, i) => {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.frequency.value = freq;
-      osc.type = 'sine';
-      gain.gain.setValueAtTime(0.3, ctx.currentTime + times[i]);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + times[i] + dur);
-      osc.start(ctx.currentTime + times[i]);
-      osc.stop(ctx.currentTime + times[i] + dur + 0.1);
-    });
   }
 
   // ─── EFFECTS ───────────────────────────────────────────────
   function spawnEffect(effect, x, y) {
-    const configs = {
-      confetti: { emojis: ['🎊','🎉','✨','🎈','🎀'], count: 18 },
-      hearts:   { emojis: ['❤️','💕','💖','💗','💝'], count: 15 },
-      stars:    { emojis: ['⭐','✨','🌟','💫','⚡'], count: 16 },
-      fireworks:{ emojis: ['🎆','✨','💥','🌟','⭐'], count: 20 },
-    };
-    const cfg = configs[effect] || configs.confetti;
-    for (let i = 0; i < cfg.count; i++) {
+    const cfg = {
+      confetti:  ['🎊','🎉','✨','🎈','🎀'],
+      hearts:    ['❤️','💕','💖','💗','💝'],
+      stars:     ['⭐','✨','🌟','💫','⚡'],
+      fireworks: ['🎆','✨','💥','🌟','⭐'],
+    }[effect] || ['✨'];
+
+    const count = 16;
+    for (let i = 0; i < count; i++) {
       setTimeout(() => {
         const el = document.createElement('div');
         el.className = 'particle';
-        const emoji = cfg.emojis[Math.floor(Math.random() * cfg.emojis.length)];
-        el.textContent = emoji;
+        el.textContent = cfg[Math.floor(Math.random() * cfg.length)];
+        const tx = (Math.random() - 0.5) * 300;
+        const ty = -80 - Math.random() * 220;
         el.style.cssText = `
-          left: ${x}px; top: ${y}px;
-          font-size: ${14 + Math.random() * 14}px;
-          --tx: ${(Math.random() - 0.5) * 280}px;
-          --ty: ${-80 - Math.random() * 200}px;
-          animation-duration: ${0.8 + Math.random() * 0.8}s;
-          animation-delay: ${Math.random() * 0.2}s;
+          left:${x}px; top:${y}px;
+          font-size:${14 + Math.random() * 14}px;
+          --tx:${tx}px; --ty:${ty}px;
+          animation-duration:${0.8 + Math.random() * 0.8}s;
+          animation-delay:${Math.random() * 0.15}s;
         `;
         document.body.appendChild(el);
-        setTimeout(() => el.remove(), 2000);
-      }, i * 30);
+        setTimeout(() => el.remove(), 2200);
+      }, i * 25);
     }
   }
 

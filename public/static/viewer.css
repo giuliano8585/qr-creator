@@ -40,6 +40,7 @@ html, body {
 .viewer-element {
   position: absolute;
   transform-origin: center center;
+  pointer-events: auto;   /* i click passano sempre */
 }
 
 .el-text {
@@ -73,6 +74,10 @@ html, body {
   white-space: nowrap;
   transition: transform 0.1s;
   font-family: inherit;
+  pointer-events: auto !important;  /* sempre cliccabile */
+  position: relative;
+  z-index: 10;
+  -webkit-tap-highlight-color: rgba(255,255,255,0.2);
 }
 .el-button:active { transform: scale(0.95); }
 
