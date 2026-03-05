@@ -305,571 +305,646 @@
     }, 350);
   }
 
-  // ─── TRANSITION EFFECTS (Canvas-based, 3 secondi) ─────────
+  // ─── TRANSITION EFFECTS 3D (Three.js WebGL) ───────────────
   function launchTransitionEffect(fx) {
     if (!fx || fx === 'slide' || fx === 'none') return;
-    const DURATION = 3000; // ms totali effetto
+    if (typeof THREE === 'undefined') return; // Three.js non caricato
 
-    // Canvas overlay a schermo intero
+    const DURATION = 3000;
+
+    // Canvas WebGL overlay a schermo intero
     const canvas = document.createElement('canvas');
-    canvas.style.cssText = `
-      position:fixed; inset:0; width:100%; height:100%;
-      pointer-events:none; z-index:99999;
-    `;
+    canvas.style.cssText = [
+      'position:fixed','inset:0','width:100%','height:100%',
+      'pointer-events:none','z-index:99999','display:block'
+    ].join(';');
     canvas.width  = window.innerWidth;
     canvas.height = window.innerHeight;
     document.body.appendChild(canvas);
-    const ctx = canvas.getContext('2d');
+
+    // ── Three.js scene setup ──────────────────────────────────
+    const renderer = new THREE.WebGLRenderer({
+      canvas, alpha: true, antialias: true, premultipliedAlpha: false
+    });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(canvas.width, canvas.height);
+    renderer.setClearColor(0x000000, 0);
+    renderer.shadowMap.enabled = true;
+
+    const scene  = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, canvas.width / canvas.height, 0.1, 200);
+    camera.position.set(0, 0, 14);
+
+    // Luce ambientale + direzionale per illuminazione 3D
+    scene.add(new THREE.AmbientLight(0xffffff, 0.5));
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.2);
+    dirLight.position.set(5, 10, 8);
+    scene.add(dirLight);
+    const backLight = new THREE.DirectionalLight(0xffeedd, 0.4);
+    backLight.position.set(-4, -3, -6);
+    scene.add(backLight);
+
+    // Costruisce le particelle 3D in base all'effetto
+    const particles = buildEffect3D(fx, scene);
 
     const startTime = performance.now();
+    let rafId;
 
-    // Scegli effetto
-    const runners = {
-      hearts:      runHeartsEffect,
-      kisses:      runHeartsEffect,
-      roses:       runHeartsEffect,
-      confetti:    runConfettiEffect,
-      celebration: runConfettiEffect,
-      stars:       runStarsEffect,
-      fireworks:   runFireworksEffect,
-      bubbles:     runBubblesEffect,
-      snow:        runSnowEffect,
-      butterflies: runButterfliesEffect,
-    };
-
-    const runner = runners[fx] || runners.confetti;
-    const particles = runner(canvas.width, canvas.height, fx);
-
-    function loop(now) {
+    function animate(now) {
       const elapsed = now - startTime;
-      const t = Math.min(elapsed / DURATION, 1);
+      const t = elapsed / DURATION;          // 0→1
 
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      let alive = false;
+      // Fade-out globale nell'ultimo 25%
+      const globalOpacity = t > 0.75 ? (1 - t) / 0.25 : 1;
+      renderer.domElement.style.opacity = globalOpacity;
 
-      for (const p of particles) {
-        if (p.draw(ctx, elapsed, DURATION)) alive = true;
-      }
+      // Aggiorna ogni particella
+      for (const p of particles) p.update(elapsed, t);
 
-      if (t < 1 || alive) {
-        requestAnimationFrame(loop);
+      renderer.render(scene, camera);
+
+      if (elapsed < DURATION + 400) {
+        rafId = requestAnimationFrame(animate);
       } else {
-        canvas.remove();
+        cleanup();
       }
     }
-    requestAnimationFrame(loop);
 
-    // Sicurezza: rimuovi dopo 3.5s
-    setTimeout(() => { try { canvas.remove(); } catch(e){} }, 3500);
+    function cleanup() {
+      cancelAnimationFrame(rafId);
+      renderer.dispose();
+      // Dispose geometrie e materiali
+      scene.traverse(obj => {
+        if (obj.geometry) obj.geometry.dispose();
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach(m => m.dispose());
+          else obj.material.dispose();
+        }
+      });
+      canvas.remove();
+    }
+
+    rafId = requestAnimationFrame(animate);
+    setTimeout(cleanup, DURATION + 500);
   }
 
-  /* ── HEARTS 3D ───────────────────────────────────────────── */
-  function runHeartsEffect(vw, vh, fx) {
-    const COUNT = 35;
-    const COLORS_MAP = {
-      hearts: ['#ff2d55','#ff6b8a','#ff9eb5','#c0392b','#e91e63','#ff80ab','#f48fb1','#ff4081'],
-      kisses: ['#e91e63','#ad1457','#ff80ab','#f06292','#ff4081','#ff6090','#f8bbd0'],
-      roses:  ['#e53935','#c62828','#ff7043','#ef5350','#ffcdd2','#e91e63','#ff80ab'],
+  // ══════════════════════════════════════════════════════════
+  //  BUILDER EFFETTI 3D
+  // ══════════════════════════════════════════════════════════
+  function buildEffect3D(fx, scene) {
+    switch (fx) {
+      case 'hearts':
+      case 'kisses':
+      case 'roses':     return makeHearts3D(scene, fx);
+      case 'bubbles':   return makeBubbles3D(scene);
+      case 'confetti':
+      case 'celebration': return makeConfetti3D(scene);
+      case 'fireworks': return makeFireworks3D(scene);
+      case 'snow':      return makeSnow3D(scene);
+      case 'stars':     return makeStars3D(scene);
+      case 'butterflies': return makeButterflies3D(scene);
+      default:          return makeConfetti3D(scene);
+    }
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     ❤️  CUORI 3D — geometria volumetrica con Lathe + cuore
+  ═══════════════════════════════════════════════════════════ */
+  function makeHearts3D(scene, fx) {
+    const PALETTES = {
+      hearts: [0xff2d55, 0xff6b8a, 0xe91e63, 0xff80ab, 0xc0392b, 0xff4081, 0xf06292, 0xff8a80],
+      kisses: [0xad1457, 0xe91e63, 0xf06292, 0xf48fb1, 0xff80ab, 0xce93d8, 0xff4081],
+      roses:  [0xe53935, 0xc62828, 0xff7043, 0xef5350, 0xe91e63, 0xff80ab, 0xffa000],
     };
-    const colors = COLORS_MAP[fx] || COLORS_MAP.hearts;
+    const colors = PALETTES[fx] || PALETTES.hearts;
+    const COUNT  = 28;
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const aspect = vw / vh;
 
-    return Array.from({length: COUNT}, (_, i) => {
-      const x     = Math.random() * vw;
-      const y     = -30 - Math.random() * 200;          // parte sopra
-      const size  = 14 + Math.random() * 28;
-      const vx    = (Math.random() - 0.5) * 1.2;
-      const vy    = 1.8 + Math.random() * 2.8;          // velocità caduta
+    // Geometria cuore tramite Shape
+    function makeHeartGeometry(size) {
+      const shape = new THREE.Shape();
+      const s = size;
+      shape.moveTo(0, -s * 0.9);
+      shape.bezierCurveTo(-s * 1.3, -s * 0.9, -s * 1.8,  s * 0.3, 0,  s * 1.0);
+      shape.bezierCurveTo( s * 1.8,  s * 0.3,  s * 1.3, -s * 0.9, 0, -s * 0.9);
+      const extrudeSettings = {
+        depth: s * 0.55,
+        bevelEnabled: true,
+        bevelThickness: s * 0.18,
+        bevelSize: s * 0.14,
+        bevelSegments: 6,
+      };
+      return new THREE.ExtrudeGeometry(shape, extrudeSettings);
+    }
+
+    const particles = [];
+    for (let i = 0; i < COUNT; i++) {
+      const size  = 0.18 + Math.random() * 0.32;
       const color = colors[Math.floor(Math.random() * colors.length)];
-      const rot   = Math.random() * Math.PI * 2;
-      const vrot  = (Math.random() - 0.5) * 0.06;
-      const wobble= Math.random() * Math.PI * 2;
-      const delay = i * 55;                              // stagger entrata
 
-      let px = x, py = y, pr = rot, pw = wobble;
+      const mat = new THREE.MeshPhongMaterial({
+        color,
+        emissive: color,
+        emissiveIntensity: 0.15,
+        shininess: 120,
+        specular: 0xffffff,
+        transparent: true,
+        opacity: 1,
+      });
 
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
+      const geo  = makeHeartGeometry(size);
+      const mesh = new THREE.Mesh(geo, mat);
+
+      // Centra la geometria
+      geo.computeBoundingBox();
+      const box = geo.boundingBox;
+      const cx  = (box.max.x + box.min.x) / 2;
+      const cy  = (box.max.y + box.min.y) / 2;
+      const cz  = (box.max.z + box.min.z) / 2;
+      mesh.position.set(-cx, -cy, -cz); // centra il mesh interno
+
+      // Pivot group per posizionamento
+      const group = new THREE.Group();
+      group.add(mesh);
+
+      // Posizione iniziale: sopra lo schermo
+      const xRange = 14 * aspect;
+      group.position.set(
+        (Math.random() - 0.5) * xRange,
+        9 + Math.random() * 8,   // sopra la telecamera
+        (Math.random() - 0.5) * 4
+      );
+      group.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
+
+      const vy      = -(1.8 + Math.random() * 2.4);   // velocità caduta
+      const vx      = (Math.random() - 0.5) * 0.6;
+      const wobbleF = Math.random() * Math.PI * 2;
+      const rotV    = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.04,
+        (Math.random() - 0.5) * 0.04,
+        (Math.random() - 0.5) * 0.05,
+      );
+      const delay = i * 60;
+
+      scene.add(group);
+
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { group.visible = false; return; }
+          group.visible = true;
           const dt = (elapsed - delay) / 1000;
-          px += vx + Math.sin(pw) * 0.6;
-          py += vy;
-          pr += vrot;
-          pw += 0.04;
-
-          // Fade out nell'ultimo 20% del tempo
-          const progress = elapsed / 3000;
-          const alpha = progress > 0.8 ? (1 - progress) / 0.2 : 1;
-          if (py > vh + 60) return false;
-
-          ctx.save();
-          ctx.globalAlpha = alpha * 0.9;
-          ctx.translate(px, py);
-          ctx.rotate(pr);
-
-          // Ombra 3D
-          ctx.shadowColor = 'rgba(0,0,0,0.35)';
-          ctx.shadowBlur  = 8;
-          ctx.shadowOffsetX = 3;
-          ctx.shadowOffsetY = 4;
-
-          // Cuore path
-          const s = size;
-          ctx.beginPath();
-          ctx.moveTo(0, s * 0.3);
-          ctx.bezierCurveTo(-s * 0.5, -s * 0.1, -s, s * 0.3, 0, s);
-          ctx.bezierCurveTo( s, s * 0.3,  s * 0.5, -s * 0.1, 0, s * 0.3);
-          ctx.closePath();
-
-          // Gradiente radiale per effetto 3D
-          const grad = ctx.createRadialGradient(-s*0.2, -s*0.05, s*0.05, 0, s*0.4, s*1.1);
-          grad.addColorStop(0, lightenColor(color, 60));
-          grad.addColorStop(0.4, color);
-          grad.addColorStop(1, darkenColor(color, 40));
-          ctx.fillStyle = grad;
-          ctx.fill();
-
-          // Riflesso luce
-          ctx.globalAlpha = alpha * 0.4;
-          ctx.shadowBlur = 0;
-          ctx.beginPath();
-          ctx.ellipse(-s*0.22, s*0.1, s*0.18, s*0.1, -0.5, 0, Math.PI*2);
-          ctx.fillStyle = 'rgba(255,255,255,0.8)';
-          ctx.fill();
-
-          ctx.restore();
-          return true;
+          group.position.y += vy * 0.016;
+          group.position.x += vx * 0.016 + Math.sin(wobbleF + elapsed * 0.002) * 0.015;
+          group.rotation.x += rotV.x;
+          group.rotation.y += rotV.y;
+          group.rotation.z += rotV.z;
+          // Fade alpha controllato dall'opacità renderer
+          mat.opacity = Math.min(1, (elapsed - delay) / 300);
         }
-      };
-    });
-  }
-
-  /* ── CONFETTI 3D ─────────────────────────────────────────── */
-  function runConfettiEffect(vw, vh) {
-    const COUNT = 60;
-    const COLORS = ['#ff2d55','#ff9500','#ffcc00','#34c759','#007aff','#af52de','#ff3b30','#5ac8fa','#ff6b9d'];
-    const SHAPES = ['rect','circle','strip'];
-
-    return Array.from({length: COUNT}, (_, i) => {
-      const x     = Math.random() * vw;
-      const y     = -20 - Math.random() * 250;
-      const w     = 6 + Math.random() * 10;
-      const h     = SHAPES[i%3] === 'strip' ? 2 + Math.random()*3 : w;
-      const shape = SHAPES[Math.floor(Math.random() * SHAPES.length)];
-      const color = COLORS[Math.floor(Math.random() * COLORS.length)];
-      const vx    = (Math.random() - 0.5) * 2.5;
-      const vy    = 2.2 + Math.random() * 3.5;
-      const vrot  = (Math.random() - 0.5) * 0.15;
-      const rot   = Math.random() * Math.PI * 2;
-      const delay = i * 35;
-      let px = x, py = y, pr = rot;
-      let scaleY = 1, scaleDir = 1; // flip 3D
-
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
-          px += vx + Math.sin(elapsed/600 + px) * 0.4;
-          py += vy;
-          pr += vrot;
-          // Flip 3D sul piano Y
-          scaleY += scaleDir * 0.08;
-          if (scaleY > 1) { scaleY = 1; scaleDir = -1; }
-          if (scaleY < -1){ scaleY = -1; scaleDir = 1; }
-
-          const progress = elapsed / 3000;
-          const alpha = progress > 0.75 ? (1 - progress) / 0.25 : 1;
-          if (py > vh + 40) return false;
-
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.translate(px, py);
-          ctx.rotate(pr);
-          ctx.scale(1, scaleY);
-
-          ctx.shadowColor = 'rgba(0,0,0,0.2)';
-          ctx.shadowBlur  = 4;
-          ctx.fillStyle   = scaleY < 0 ? darkenColor(color, 30) : color;
-
-          if (shape === 'circle') {
-            ctx.beginPath();
-            ctx.arc(0, 0, w/2, 0, Math.PI*2);
-            ctx.fill();
-          } else {
-            const rr = Math.min(w,h) * 0.2;
-            ctx.beginPath();
-            ctx.roundRect(-w/2, -h/2, w, h, rr);
-            ctx.fill();
-          }
-          ctx.restore();
-          return true;
-        }
-      };
-    });
-  }
-
-  /* ── FIREWORKS su Canvas ─────────────────────────────────── */
-  function runFireworksEffect(vw, vh) {
-    const rockets = [];
-    const sparks  = [];
-    const COLORS  = ['#ff2d55','#ff9500','#ffcc00','#34c759','#007aff','#af52de','#5ac8fa','#fff'];
-    let nextLaunch = 0;
-    let launched   = 0;
-    const MAX_ROCKETS = 8;
-
-    function launchRocket() {
-      const x = vw * 0.15 + Math.random() * vw * 0.7;
-      rockets.push({
-        x, y: vh + 10,
-        tx: x + (Math.random()-0.5)*vw*0.3,
-        ty: vh * 0.1 + Math.random() * vh * 0.45,
-        color: COLORS[Math.floor(Math.random() * COLORS.length)],
-        speed: 8 + Math.random() * 6,
-        trail: [],
-        exploded: false,
       });
     }
+    return particles;
+  }
 
-    function explode(r) {
-      const count = 60 + Math.floor(Math.random() * 40);
+  /* ═══════════════════════════════════════════════════════════
+     🫧  BOLLE 3D — sfere con shader trasparente + riflesso
+  ═══════════════════════════════════════════════════════════ */
+  function makeBubbles3D(scene) {
+    const COUNT  = 20;
+    const aspect = window.innerWidth / window.innerHeight;
+    const particles = [];
+
+    for (let i = 0; i < COUNT; i++) {
+      const r = 0.25 + Math.random() * 0.65;
+
+      // Materiale bolla: trasparente con fresnell simulato
+      const mat = new THREE.MeshPhysicalMaterial({
+        color: 0xaaddff,
+        transparent: true,
+        opacity: 0.18,
+        roughness: 0.0,
+        metalness: 0.0,
+        reflectivity: 1.0,
+        transmission: 0.92,
+        thickness: r * 0.5,
+        ior: 1.33,
+        clearcoat: 1.0,
+        clearcoatRoughness: 0.05,
+        side: THREE.FrontSide,
+      });
+
+      const geo   = new THREE.SphereGeometry(r, 32, 32);
+      const mesh  = new THREE.Mesh(geo, mat);
+
+      // Piccola sfera interna per riflesso luce (specchio)
+      const innerMat = new THREE.MeshPhongMaterial({
+        color: 0xffffff, emissive: 0xffffff, emissiveIntensity: 0.6,
+        transparent: true, opacity: 0.5, shininess: 300,
+      });
+      const innerGeo  = new THREE.SphereGeometry(r * 0.22, 12, 12);
+      const innerMesh = new THREE.Mesh(innerGeo, innerMat);
+      innerMesh.position.set(-r * 0.35, r * 0.38, r * 0.55);
+
+      const group = new THREE.Group();
+      group.add(mesh);
+      group.add(innerMesh);
+
+      const xRange = 14 * aspect;
+      group.position.set(
+        (Math.random() - 0.5) * xRange,
+        -10 - Math.random() * 6,  // parte sotto
+        (Math.random() - 0.5) * 3
+      );
+
+      const vy     =  1.0 + Math.random() * 1.6;    // sale verso su
+      const vx     = (Math.random() - 0.5) * 0.4;
+      const wobble =  Math.random() * Math.PI * 2;
+      const rotS   = (Math.random() - 0.5) * 0.012;
+      const delay  = i * 100;
+
+      scene.add(group);
+
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { group.visible = false; return; }
+          group.visible = true;
+          group.position.y += vy * 0.016;
+          group.position.x += vx * 0.016 + Math.sin(wobble + elapsed * 0.0015) * 0.012;
+          group.rotation.y += rotS;
+          mat.opacity = Math.min(0.22, ((elapsed - delay) / 500) * 0.22);
+        }
+      });
+    }
+    return particles;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     🎊  CORIANDOLI 3D — box sottili che ruotano mentre cadono
+  ═══════════════════════════════════════════════════════════ */
+  function makeConfetti3D(scene) {
+    const COUNT  = 70;
+    const COLORS = [0xff2d55, 0xff9500, 0xffcc00, 0x34c759, 0x007aff,
+                    0xaf52de, 0xff3b30, 0x5ac8fa, 0xff6b9d, 0x00c7be];
+    const aspect = window.innerWidth / window.innerHeight;
+    const particles = [];
+
+    for (let i = 0; i < COUNT; i++) {
+      const isStrip = Math.random() < 0.3;
+      const w  = isStrip ? 0.08 + Math.random() * 0.06 : 0.12 + Math.random() * 0.14;
+      const h  = isStrip ? 0.5  + Math.random() * 0.4  : w * (0.4 + Math.random() * 0.6);
+      const d  = 0.015 + Math.random() * 0.02;
+      const col = COLORS[Math.floor(Math.random() * COLORS.length)];
+
+      const mat = new THREE.MeshPhongMaterial({
+        color: col, shininess: 80, transparent: true, opacity: 1,
+        side: THREE.DoubleSide,
+      });
+      const geo   = new THREE.BoxGeometry(w, h, d);
+      const mesh  = new THREE.Mesh(geo, mat);
+
+      const xRange = 14 * aspect;
+      mesh.position.set(
+        (Math.random() - 0.5) * xRange,
+        9 + Math.random() * 10,
+        (Math.random() - 0.5) * 5
+      );
+      mesh.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
+
+      const vy   = -(1.5 + Math.random() * 3.0);
+      const vx   = (Math.random() - 0.5) * 0.8;
+      const rotV = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.06,
+        (Math.random() - 0.5) * 0.06,
+        (Math.random() - 0.5) * 0.10,
+      );
+      const delay = i * 28;
+
+      scene.add(mesh);
+
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { mesh.visible = false; return; }
+          mesh.visible = true;
+          mesh.position.y += vy * 0.016;
+          mesh.position.x += (vx + Math.sin(elapsed * 0.003 + mesh.position.x) * 0.018) * 0.016 * 60;
+          mesh.rotation.x  += rotV.x;
+          mesh.rotation.y  += rotV.y;
+          mesh.rotation.z  += rotV.z;
+          mat.opacity = Math.min(1, (elapsed - delay) / 200);
+        }
+      });
+    }
+    return particles;
+  }
+
+  /* ═══════════════════════════════════════════════════════════
+     🎆  FUOCHI D'ARTIFICIO 3D — razzi + esplosioni sfere
+  ═══════════════════════════════════════════════════════════ */
+  function makeFireworks3D(scene) {
+    const COLORS   = [0xff2d55, 0xff9500, 0xffcc00, 0x34c759,
+                      0x007aff, 0xaf52de, 0x5ac8fa, 0xffffff];
+    const aspect   = window.innerWidth / window.innerHeight;
+    const rockets  = [];
+    const sparks   = [];
+    const launchTimes = [100, 350, 600, 900, 1200, 1450, 1700, 1950];
+
+    launchTimes.forEach(t => {
+      const col  = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const xr   = 14 * aspect;
+      rockets.push({
+        x: (Math.random() - 0.5) * xr * 0.8,
+        y: -8,
+        ty: 1 + Math.random() * 5,
+        color: col,
+        speed: 0.18 + Math.random() * 0.12,
+        exploded: false,
+        launchAt: t,
+        trail: [],
+        mesh: null,
+      });
+    });
+
+    // Crea mesh razzo
+    rockets.forEach(r => {
+      const mat  = new THREE.MeshPhongMaterial({ color: r.color, emissive: r.color, emissiveIntensity: 0.9 });
+      const geo  = new THREE.SphereGeometry(0.09, 8, 8);
+      r.mesh = new THREE.Mesh(geo, mat);
+      r.mesh.position.set(r.x, r.y, 0);
+      scene.add(r.mesh);
+    });
+
+    function doExplode(r) {
+      r.exploded = true;
+      r.mesh.visible = false;
+      const count = 55 + Math.floor(Math.random() * 35);
       for (let i = 0; i < count; i++) {
-        const angle = (i / count) * Math.PI * 2;
-        const speed = 2 + Math.random() * 5;
+        const angle  = (i / count) * Math.PI * 2;
+        const elev   = (Math.random() - 0.5) * Math.PI;
+        const speed  = 0.06 + Math.random() * 0.10;
+        const size   = 0.05 + Math.random() * 0.07;
+        const mat    = new THREE.MeshPhongMaterial({
+          color: r.color, emissive: r.color,
+          emissiveIntensity: 1.0, transparent: true, opacity: 1,
+        });
+        const geo  = new THREE.SphereGeometry(size, 6, 6);
+        const mesh = new THREE.Mesh(geo, mat);
+        mesh.position.set(r.x, r.ty, 0);
+        scene.add(mesh);
         sparks.push({
-          x: r.x, y: r.y,
-          vx: Math.cos(angle) * speed,
-          vy: Math.sin(angle) * speed,
-          color: r.color,
-          life: 1,
-          decay: 0.016 + Math.random() * 0.012,
-          size: 2 + Math.random() * 2,
-          gravity: 0.08,
+          mesh, mat,
+          vx: Math.cos(angle) * Math.cos(elev) * speed,
+          vy: Math.sin(elev) * speed + 0.04,
+          vz: Math.sin(angle) * Math.cos(elev) * speed * 0.4,
+          gravity: -0.0018,
+          life: 1.0,
+          decay: 0.012 + Math.random() * 0.010,
+          born: performance.now(),
         });
       }
     }
 
-    return [{
-      draw(ctx, elapsed) {
-        // Lancia razzi progressivamente
-        if (launched < MAX_ROCKETS && elapsed > nextLaunch) {
-          launchRocket();
-          launched++;
-          nextLaunch = elapsed + 200 + Math.random() * 300;
-        }
+    const particles = [{
+      update(elapsed) {
+        rockets.forEach(r => {
+          if (elapsed < r.launchAt || r.exploded) return;
+          r.y += r.speed;
+          r.mesh.position.y = r.y;
+          if (r.y >= r.ty) doExplode(r);
+        });
 
-        const progress = elapsed / 3000;
-        const globalAlpha = progress > 0.8 ? (1 - progress) / 0.2 : 1;
-
-        // Aggiorna/disegna razzi
-        for (let i = rockets.length - 1; i >= 0; i--) {
-          const r = rockets[i];
-          if (r.exploded) { rockets.splice(i,1); continue; }
-          const dx = r.tx - r.x, dy = r.ty - r.y;
-          const dist = Math.sqrt(dx*dx + dy*dy);
-          if (dist < r.speed * 1.5) {
-            explode(r); r.exploded = true; continue;
-          }
-          r.x += (dx/dist)*r.speed;
-          r.y += (dy/dist)*r.speed;
-          r.trail.push({x:r.x, y:r.y});
-          if (r.trail.length > 12) r.trail.shift();
-
-          // Disegna scia
-          for (let t = 0; t < r.trail.length-1; t++) {
-            const a = (t/r.trail.length) * 0.8 * globalAlpha;
-            ctx.beginPath();
-            ctx.strokeStyle = r.color;
-            ctx.globalAlpha = a;
-            ctx.lineWidth = 2;
-            ctx.moveTo(r.trail[t].x, r.trail[t].y);
-            ctx.lineTo(r.trail[t+1].x, r.trail[t+1].y);
-            ctx.stroke();
-          }
-          // Punta razzo
-          ctx.beginPath();
-          ctx.arc(r.x, r.y, 3, 0, Math.PI*2);
-          ctx.fillStyle = '#fff';
-          ctx.globalAlpha = globalAlpha;
-          ctx.fill();
-        }
-
-        // Aggiorna/disegna scintille
         for (let i = sparks.length - 1; i >= 0; i--) {
           const s = sparks[i];
-          s.x  += s.vx; s.y += s.vy;
+          s.mesh.position.x += s.vx;
+          s.mesh.position.y += s.vy;
+          s.mesh.position.z += s.vz;
           s.vy += s.gravity;
-          s.vx *= 0.98; s.vy *= 0.98;
+          s.vx *= 0.97;
+          s.vy *= 0.97;
           s.life -= s.decay;
-          if (s.life <= 0) { sparks.splice(i,1); continue; }
-
-          ctx.beginPath();
-          ctx.arc(s.x, s.y, s.size * s.life, 0, Math.PI*2);
-          ctx.fillStyle = s.color;
-          ctx.globalAlpha = s.life * globalAlpha;
-          ctx.shadowColor = s.color;
-          ctx.shadowBlur  = 6;
-          ctx.fill();
-          ctx.shadowBlur = 0;
+          s.mat.opacity = Math.max(0, s.life);
+          if (s.life <= 0) {
+            scene.remove(s.mesh);
+            s.mesh.geometry.dispose();
+            s.mat.dispose();
+            sparks.splice(i, 1);
+          }
         }
-        ctx.globalAlpha = 1;
-
-        return elapsed < 3000 || rockets.length > 0 || sparks.length > 0;
       }
     }];
+    return particles;
   }
 
-  /* ── BUBBLES ─────────────────────────────────────────────── */
-  function runBubblesEffect(vw, vh) {
-    const COUNT = 25;
-    return Array.from({length: COUNT}, (_, i) => {
-      const r     = 14 + Math.random() * 36;
-      const x     = r + Math.random() * (vw - r*2);
-      const y     = vh + r + Math.random() * 150;
-      const vy    = -(1.2 + Math.random() * 2.0);
-      const vx    = (Math.random()-0.5)*0.8;
+  /* ═══════════════════════════════════════════════════════════
+     ❄️  NEVE 3D — sfere ghiaccio con riflesso
+  ═══════════════════════════════════════════════════════════ */
+  function makeSnow3D(scene) {
+    const COUNT  = 50;
+    const aspect = window.innerWidth / window.innerHeight;
+    const particles = [];
+
+    for (let i = 0; i < COUNT; i++) {
+      const r   = 0.06 + Math.random() * 0.18;
+      const mat = new THREE.MeshPhongMaterial({
+        color: 0xddeeff, emissive: 0x88aacc, emissiveIntensity: 0.3,
+        transparent: true, opacity: 0, shininess: 200, specular: 0xffffff,
+      });
+      const geo  = new THREE.SphereGeometry(r, 10, 10);
+      const mesh = new THREE.Mesh(geo, mat);
+
+      const xRange = 14 * aspect;
+      mesh.position.set(
+        (Math.random() - 0.5) * xRange,
+        9 + Math.random() * 8,
+        (Math.random() - 0.5) * 4
+      );
+
+      const vy    = -(0.6 + Math.random() * 1.4);
+      const vx    = (Math.random() - 0.5) * 0.25;
       const wobble= Math.random() * Math.PI * 2;
-      const delay = i * 80;
-      let px = x, py = y, pw = wobble;
+      const delay = i * 45;
+      scene.add(mesh);
 
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
-          py += vy;
-          px += vx + Math.sin(pw) * 0.5;
-          pw += 0.03;
-          if (py + r < 0) return false;
-
-          const progress = elapsed / 3000;
-          const alpha = progress > 0.8 ? (1-progress)/0.2 : 0.7;
-
-          ctx.save();
-          ctx.globalAlpha = alpha;
-
-          // Corpo bolla
-          const grad = ctx.createRadialGradient(px-r*0.3, py-r*0.3, r*0.05, px, py, r);
-          grad.addColorStop(0,   'rgba(255,255,255,0.6)');
-          grad.addColorStop(0.3, 'rgba(200,230,255,0.25)');
-          grad.addColorStop(0.7, 'rgba(100,180,255,0.15)');
-          grad.addColorStop(1,   'rgba(80,160,240,0.35)');
-          ctx.beginPath();
-          ctx.arc(px, py, r, 0, Math.PI*2);
-          ctx.fillStyle = grad;
-          ctx.fill();
-
-          // Bordo
-          ctx.beginPath();
-          ctx.arc(px, py, r, 0, Math.PI*2);
-          ctx.strokeStyle = 'rgba(150,210,255,0.55)';
-          ctx.lineWidth   = 1.5;
-          ctx.stroke();
-
-          // Riflesso principale
-          ctx.beginPath();
-          ctx.ellipse(px - r*0.32, py - r*0.35, r*0.22, r*0.12, -0.6, 0, Math.PI*2);
-          ctx.fillStyle = 'rgba(255,255,255,0.75)';
-          ctx.fill();
-
-          // Piccolo secondo riflesso
-          ctx.beginPath();
-          ctx.arc(px + r*0.3, py - r*0.2, r*0.07, 0, Math.PI*2);
-          ctx.fillStyle = 'rgba(255,255,255,0.5)';
-          ctx.fill();
-
-          ctx.restore();
-          return true;
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { mesh.visible = false; return; }
+          mesh.visible = true;
+          mesh.position.y += vy * 0.016;
+          mesh.position.x += vx * 0.016 + Math.sin(wobble + elapsed * 0.0012) * 0.008;
+          mat.opacity = Math.min(0.85, (elapsed - delay) / 400 * 0.85);
         }
-      };
-    });
-  }
-
-  /* ── SNOW ────────────────────────────────────────────────── */
-  function runSnowEffect(vw, vh) {
-    const COUNT = 55;
-    return Array.from({length: COUNT}, (_, i) => {
-      const r     = 3 + Math.random() * 10;
-      const x     = Math.random() * vw;
-      const y     = -r - Math.random() * 300;
-      const vy    = 1.0 + Math.random() * 2.2;
-      const vx    = (Math.random()-0.5)*0.7;
-      const wobble= Math.random()*Math.PI*2;
-      const delay = i * 40;
-      const bright= Math.floor(210 + Math.random()*45);
-      let px=x, py=y, pw=wobble;
-
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
-          py += vy;
-          px += vx + Math.sin(pw)*0.4;
-          pw += 0.025;
-          if (py > vh+20) return false;
-
-          const progress = elapsed/3000;
-          const alpha = progress > 0.8 ? (1-progress)/0.2 : 0.85;
-          ctx.save();
-          ctx.globalAlpha = alpha;
-
-          // Fiocco/goccia neve con gradiente
-          const grad = ctx.createRadialGradient(px-r*0.25, py-r*0.25, r*0.05, px, py, r);
-          grad.addColorStop(0, `rgba(255,255,255,0.95)`);
-          grad.addColorStop(0.5, `rgba(${bright},${bright},255,0.7)`);
-          grad.addColorStop(1, `rgba(180,210,255,0.3)`);
-          ctx.beginPath();
-          ctx.arc(px, py, r, 0, Math.PI*2);
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.restore();
-          return true;
-        }
-      };
-    });
-  }
-
-  /* ── STARS ───────────────────────────────────────────────── */
-  function runStarsEffect(vw, vh) {
-    const COUNT = 30;
-    const COLORS = ['#ffcc00','#fff700','#ffe066','#ffd700','#fff','#c8f0ff'];
-
-    return Array.from({length: COUNT}, (_, i) => {
-      const x     = Math.random() * vw;
-      const y     = -20 - Math.random() * 200;
-      const size  = 8 + Math.random() * 18;
-      const vy    = 1.5 + Math.random() * 2.5;
-      const vx    = (Math.random()-0.5)*1.5;
-      const rot   = Math.random()*Math.PI*2;
-      const vrot  = (Math.random()-0.5)*0.08;
-      const color = COLORS[Math.floor(Math.random()*COLORS.length)];
-      const delay = i * 60;
-      const spike = 4 + Math.floor(Math.random()*2);
-      let px=x, py=y, pr=rot;
-
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
-          py += vy; px += vx; pr += vrot;
-          if (py > vh+30) return false;
-
-          const progress = elapsed/3000;
-          const alpha = progress > 0.75 ? (1-progress)/0.25 : 1;
-
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.translate(px, py);
-          ctx.rotate(pr);
-          ctx.shadowColor = color;
-          ctx.shadowBlur  = 10;
-
-          // Stella a spike punte
-          ctx.beginPath();
-          for (let s = 0; s < spike*2; s++) {
-            const ang = (s * Math.PI) / spike;
-            const rad = s%2===0 ? size : size*0.42;
-            s===0 ? ctx.moveTo(Math.cos(ang)*rad, Math.sin(ang)*rad)
-                  : ctx.lineTo(Math.cos(ang)*rad, Math.sin(ang)*rad);
-          }
-          ctx.closePath();
-
-          const grad = ctx.createRadialGradient(0,0,0,0,0,size);
-          grad.addColorStop(0, '#fff');
-          grad.addColorStop(0.3, color);
-          grad.addColorStop(1, darkenColor(color, 30));
-          ctx.fillStyle = grad;
-          ctx.fill();
-          ctx.restore();
-          return true;
-        }
-      };
-    });
-  }
-
-  /* ── BUTTERFLIES ─────────────────────────────────────────── */
-  function runButterfliesEffect(vw, vh) {
-    const COUNT = 16;
-    const COLORS = [
-      ['#ff80ab','#f48fb1'],['#ce93d8','#ab47bc'],['#80cbc4','#26a69a'],
-      ['#ffcc80','#ffa726'],['#90caf9','#42a5f5'],['#a5d6a7','#66bb6a'],
-    ];
-
-    return Array.from({length: COUNT}, (_, i) => {
-      const [c1,c2] = COLORS[Math.floor(Math.random()*COLORS.length)];
-      const fromLeft= Math.random()>0.5;
-      const x  = fromLeft ? -60 : vw+60;
-      const y  = vh*0.1 + Math.random()*vh*0.7;
-      const vx = (fromLeft ? 1 : -1) * (1.2 + Math.random()*1.8);
-      const vy = (Math.random()-0.5)*0.8;
-      const sz = 20 + Math.random()*24;
-      const wf = Math.random()*Math.PI*2; // wing phase
-      const delay= i*120;
-      let px=x, py=y, pw=wf;
-
-      return {
-        draw(ctx, elapsed) {
-          if (elapsed < delay) return true;
-          px += vx;
-          py += vy + Math.sin(pw)*0.5;
-          pw += 0.12;
-          if (px < -80 || px > vw+80) return false;
-
-          const progress = elapsed/3000;
-          const alpha = progress > 0.8 ? (1-progress)/0.2 : 0.9;
-          const wingOpen = Math.abs(Math.sin(pw)); // 0=chiuso, 1=aperto
-
-          ctx.save();
-          ctx.globalAlpha = alpha;
-          ctx.translate(px, py);
-
-          // Ala sinistra
-          ctx.save();
-          ctx.scale(-wingOpen, 1);
-          drawWing(ctx, sz, c1, c2);
-          ctx.restore();
-
-          // Ala destra
-          ctx.save();
-          ctx.scale(wingOpen, 1);
-          drawWing(ctx, sz, c1, c2);
-          ctx.restore();
-
-          // Corpo
-          ctx.beginPath();
-          ctx.ellipse(0, 0, sz*0.07, sz*0.38, 0, 0, Math.PI*2);
-          ctx.fillStyle = darkenColor(c1, 40);
-          ctx.fill();
-
-          ctx.restore();
-          return true;
-        }
-      };
-    });
-
-    function drawWing(ctx, sz, c1, c2) {
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(sz*0.2, -sz*0.6, sz*0.9, -sz*0.5, sz*0.85, 0);
-      ctx.bezierCurveTo(sz*0.8,  sz*0.4, sz*0.2,  sz*0.35, 0, 0);
-      ctx.closePath();
-      const g = ctx.createRadialGradient(sz*0.3, -sz*0.15, 0, sz*0.3, 0, sz*0.85);
-      g.addColorStop(0, lightenColor(c1, 40));
-      g.addColorStop(0.6, c1);
-      g.addColorStop(1, c2);
-      ctx.fillStyle = g;
-      ctx.globalAlpha *= 0.85;
-      ctx.fill();
+      });
     }
+    return particles;
   }
 
-  /* ── COLOR HELPERS ───────────────────────────────────────── */
-  function lightenColor(hex, amt) {
-    const c = parseInt(hex.replace('#',''), 16);
-    const r = Math.min(255, (c>>16) + amt);
-    const g = Math.min(255, ((c>>8)&0xff) + amt);
-    const b = Math.min(255, (c&0xff) + amt);
-    return `rgb(${r},${g},${b})`;
+  /* ═══════════════════════════════════════════════════════════
+     ⭐  STELLE 3D — geometria star con glow emissivo
+  ═══════════════════════════════════════════════════════════ */
+  function makeStars3D(scene) {
+    const COUNT  = 28;
+    const COLORS = [0xffcc00, 0xffd700, 0xfff176, 0xffee58, 0xffe082, 0xffffff];
+    const aspect = window.innerWidth / window.innerHeight;
+    const particles = [];
+
+    function makeStarGeo(outerR, innerR, points, depth) {
+      const shape = new THREE.Shape();
+      for (let i = 0; i < points * 2; i++) {
+        const angle = (i / (points * 2)) * Math.PI * 2 - Math.PI / 2;
+        const r = i % 2 === 0 ? outerR : innerR;
+        i === 0
+          ? shape.moveTo(Math.cos(angle) * r, Math.sin(angle) * r)
+          : shape.lineTo(Math.cos(angle) * r, Math.sin(angle) * r);
+      }
+      shape.closePath();
+      return new THREE.ExtrudeGeometry(shape, {
+        depth, bevelEnabled: true, bevelThickness: depth * 0.3, bevelSize: outerR * 0.05, bevelSegments: 3,
+      });
+    }
+
+    for (let i = 0; i < COUNT; i++) {
+      const size  = 0.12 + Math.random() * 0.22;
+      const col   = COLORS[Math.floor(Math.random() * COLORS.length)];
+      const mat   = new THREE.MeshPhongMaterial({
+        color: col, emissive: col, emissiveIntensity: 0.4,
+        shininess: 150, specular: 0xffffff, transparent: true, opacity: 1,
+      });
+      const geo  = makeStarGeo(size, size * 0.42, 5, size * 0.3);
+      geo.computeBoundingBox();
+      const box  = geo.boundingBox;
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(
+        -(box.max.x + box.min.x) / 2,
+        -(box.max.y + box.min.y) / 2,
+        -(box.max.z + box.min.z) / 2
+      );
+      const group = new THREE.Group();
+      group.add(mesh);
+
+      const xRange = 14 * aspect;
+      group.position.set(
+        (Math.random() - 0.5) * xRange,
+        9 + Math.random() * 8,
+        (Math.random() - 0.5) * 4
+      );
+      group.rotation.set(
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2,
+        Math.random() * Math.PI * 2
+      );
+
+      const vy   = -(1.2 + Math.random() * 2.0);
+      const vx   = (Math.random() - 0.5) * 0.5;
+      const rotV = new THREE.Vector3(
+        (Math.random() - 0.5) * 0.045,
+        (Math.random() - 0.5) * 0.045,
+        (Math.random() - 0.5) * 0.06
+      );
+      const delay = i * 65;
+      scene.add(group);
+
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { group.visible = false; return; }
+          group.visible = true;
+          group.position.y += vy * 0.016;
+          group.position.x += vx * 0.016;
+          group.rotation.x += rotV.x;
+          group.rotation.y += rotV.y;
+          group.rotation.z += rotV.z;
+          mat.emissiveIntensity = 0.4 + Math.sin(elapsed * 0.006) * 0.25;
+          mat.opacity = Math.min(1, (elapsed - delay) / 250);
+        }
+      });
+    }
+    return particles;
   }
-  function darkenColor(hex, amt) {
-    const c = parseInt(hex.replace('#',''), 16);
-    const r = Math.max(0, (c>>16) - amt);
-    const g = Math.max(0, ((c>>8)&0xff) - amt);
-    const b = Math.max(0, (c&0xff) - amt);
-    return `rgb(${r},${g},${b})`;
+
+  /* ═══════════════════════════════════════════════════════════
+     🦋  FARFALLE 3D — due piani che aprono/chiudono le ali
+  ═══════════════════════════════════════════════════════════ */
+  function makeButterflies3D(scene) {
+    const COUNT  = 14;
+    const PAIRS  = [
+      [0xff80ab, 0xf48fb1], [0xce93d8, 0xab47bc],
+      [0x80cbc4, 0x26a69a], [0xffcc80, 0xffa726],
+      [0x90caf9, 0x42a5f5], [0xa5d6a7, 0x66bb6a],
+    ];
+    const aspect = window.innerWidth / window.innerHeight;
+    const particles = [];
+
+    for (let i = 0; i < COUNT; i++) {
+      const [c1, c2] = PAIRS[Math.floor(Math.random() * PAIRS.length)];
+
+      // Ala sinistra e destra — piani con forma custom
+      function makeWing(side) {
+        const shape = new THREE.Shape();
+        const s = side === 'L' ? -1 : 1;
+        shape.moveTo(0, 0);
+        shape.bezierCurveTo(s*0.3, 0.5, s*0.9, 0.4, s*0.85, 0);
+        shape.bezierCurveTo(s*0.8, -0.35, s*0.3, -0.3, 0, 0);
+        const geo = new THREE.ShapeGeometry(shape, 12);
+        const mat = new THREE.MeshPhongMaterial({
+          color: c1, emissive: c1, emissiveIntensity: 0.2,
+          transparent: true, opacity: 0.85, side: THREE.DoubleSide, shininess: 60,
+        });
+        return { geo, mat, mesh: new THREE.Mesh(geo, mat) };
+      }
+
+      const wL = makeWing('L');
+      const wR = makeWing('R');
+      // Nervatura centrale (corpo)
+      const bodyMat = new THREE.MeshPhongMaterial({ color: c2, shininess: 80 });
+      const bodyGeo = new THREE.CylinderGeometry(0.025, 0.015, 0.7, 8);
+      const body    = new THREE.Mesh(bodyGeo, bodyMat);
+      body.rotation.z = Math.PI / 2;
+
+      const group = new THREE.Group();
+      group.add(wL.mesh, wR.mesh, body);
+
+      const xRange  = 14 * aspect;
+      const fromLeft= Math.random() > 0.5;
+      group.position.set(
+        fromLeft ? -xRange / 2 - 2 : xRange / 2 + 2,
+        (Math.random() - 0.3) * 8,
+        (Math.random() - 0.5) * 3
+      );
+      group.rotation.set(
+        (Math.random() - 0.5) * 0.4,
+        fromLeft ? 0 : Math.PI,
+        (Math.random() - 0.5) * 0.3
+      );
+
+      const vx    = (fromLeft ? 1 : -1) * (0.8 + Math.random() * 1.2);
+      const vy    = (Math.random() - 0.5) * 0.5;
+      const wobble= Math.random() * Math.PI * 2;
+      const delay = i * 130;
+
+      scene.add(group);
+
+      particles.push({
+        update(elapsed) {
+          if (elapsed < delay) { group.visible = false; return; }
+          group.visible = true;
+          group.position.x += vx * 0.016;
+          group.position.y += vy * 0.016 + Math.sin(wobble + elapsed * 0.004) * 0.012;
+          // Apertura/chiusura ali (scaleX da 0 a 1)
+          const wingOpen = Math.abs(Math.sin(elapsed * 0.007 + wobble));
+          wL.mesh.scale.x = -wingOpen;
+          wR.mesh.scale.x =  wingOpen;
+          wL.mat.opacity = wR.mat.opacity = Math.min(0.88, (elapsed - delay) / 400 * 0.88);
+        }
+      });
+    }
+    return particles;
   }
 
   function updateDots() {

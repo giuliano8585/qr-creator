@@ -275,6 +275,8 @@ function getViewerPage(projectDataJson: string): string {
 <title>QR Experience</title>
 <link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;700&family=Pacifico&family=Nunito:wght@400;700&family=Fredoka+One&family=Poppins:wght@300;400;600;700&family=Bubblegum+Sans&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/static/viewer.css">
+<!-- Three.js per effetti 3D -->
+<script src="https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js"></script>
 </head>
 <body>
   <div id="viewer-app"></div>
