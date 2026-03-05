@@ -353,17 +353,42 @@ function addSelectionHandles(wrapper, el) {
   const overlay = document.createElement('div');
   overlay.className = 'selection-overlay';
 
-  // Rotate handle
-  const rHandle = makeHandle('handle-rotate', '↻', 'rotate');
-  // Delete handle
-  const dHandle = makeHandle('handle-delete', '✕', 'delete');
-  // Scale handles
-  const tlHandle = makeHandle('handle-tl', '', 'scale-tl');
-  const trHandle = makeHandle('handle-tr', '', 'scale-tr');
-  const blHandle = makeHandle('handle-bl', '', 'scale-bl');
-  const brHandle = makeHandle('handle-br', '', 'scale-br');
+  // ── Badge tipo elemento (in alto a sinistra) ──────────────
+  const typeIcons = { text:'✍ Testo', image:'🖼 Foto', button:'👆 Bottone', sticker:'😊 Sticker' };
+  const badge = document.createElement('div');
+  badge.className = 'el-type-badge';
+  badge.textContent = typeIcons[el.type] || el.type;
 
-  [rHandle, dHandle, tlHandle, trHandle, blHandle, brHandle].forEach(h => overlay.appendChild(h));
+  // ── Angoli scala ─────────────────────────────────────────
+  const tlHandle = makeHandle('handle-tl', '⤡', 'scale-tl');
+  const trHandle = makeHandle('handle-tr', '⤢', 'scale-tr');
+  const blHandle = makeHandle('handle-bl', '⤢', 'scale-bl');
+  const brHandle = makeHandle('handle-br', '⤡', 'scale-br');
+
+  // ── Ruota (sopra, centro) ─────────────────────────────────
+  const rHandle = makeHandle('handle-rotate', '↻', 'rotate');
+
+  // ── Barra azioni (elimina + proprietà) in alto a destra ──
+  const actionBar = document.createElement('div');
+  actionBar.className = 'handle-action-bar';
+
+  const dHandle = makeHandle('handle-delete', '✕', 'delete');
+  const pHandle = makeHandle('handle-props', '⚙', 'props');
+  // Tooltip sui bottoni
+  dHandle.title = 'Elimina';
+  pHandle.title = 'Proprietà';
+
+  actionBar.appendChild(dHandle);
+  actionBar.appendChild(pHandle);
+
+  overlay.appendChild(badge);
+  overlay.appendChild(tlHandle);
+  overlay.appendChild(trHandle);
+  overlay.appendChild(blHandle);
+  overlay.appendChild(brHandle);
+  overlay.appendChild(rHandle);
+  overlay.appendChild(actionBar);
+
   wrapper.appendChild(overlay);
 }
 
@@ -375,9 +400,14 @@ function makeHandle(className, text, action) {
 
   const onStart = (e) => {
     e.stopPropagation();
+    e.preventDefault();
     const id = h.closest('.canvas-element').dataset.id;
     if (action === 'delete') {
       deleteElement(id);
+      return;
+    }
+    if (action === 'props') {
+      openPropsPanel(id);
       return;
     }
     if (action === 'rotate') startRotate(e, id);
@@ -393,37 +423,46 @@ function makeHandle(className, text, action) {
    DRAG EVENTS (touch + mouse)
 ══════════════════════════════════════════════════════════ */
 function setupDragEvents(wrapper, id) {
-  let moved = false;
+  let hasMoved = false;
+  let startPt = null;
 
   const onStart = (e) => {
     // Ignora se è un handle
-    if (e.target.closest('.handle')) return;
+    if (e.target.closest('.handle') || e.target.closest('.handle-action-bar')) return;
 
     e.preventDefault();
     e.stopPropagation();
-    moved = false;
+    hasMoved = false;
+    startPt = getPoint(e);
 
-    const pt = getPoint(e);
     const el = getElement(id);
     if (!el) return;
 
     STATE.isDragging = true;
-    STATE.drag.startX   = pt.x;
-    STATE.drag.startY   = pt.y;
+    STATE.drag.startX   = startPt.x;
+    STATE.drag.startY   = startPt.y;
     STATE.drag.elStartX = el.x;
     STATE.drag.elStartY = el.y;
     STATE.drag.id = id;
 
+    // Seleziona (mostra handles) ma NON apre il pannello
     selectElement(id);
     saveHistory();
   };
 
+  const onMoveLocal = (e) => {
+    if (!STATE.isDragging || STATE.drag.id !== id) return;
+    if (!startPt) return;
+    const pt = getPoint(e);
+    if (Math.abs(pt.x - startPt.x) > 3 || Math.abs(pt.y - startPt.y) > 3) {
+      hasMoved = true;
+    }
+  };
+
   wrapper.addEventListener('mousedown',  onStart, { passive: false });
   wrapper.addEventListener('touchstart', onStart, { passive: false });
-
-  wrapper.addEventListener('click', (e) => {
-    if (!moved) selectElement(id);
-  });
+  wrapper.addEventListener('mousemove',  onMoveLocal, { passive: true });
+  wrapper.addEventListener('touchmove',  onMoveLocal, { passive: true });
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -547,6 +586,7 @@ function startRotate(e, id) {
    SELEZIONE ELEMENTO
 ══════════════════════════════════════════════════════════ */
 function selectElement(id) {
+  const wasAlreadySelected = STATE.selectedElement === id;
   STATE.selectedElement = id;
 
   document.querySelectorAll('.canvas-element').forEach(n => {
@@ -561,7 +601,12 @@ function selectElement(id) {
     if (el) addSelectionHandles(node, el);
   }
 
-  openPropsPanel(id);
+  // Il pannello proprietà NON si apre automaticamente al tocco:
+  // l'utente deve premere l'icona ⚙ per aprirlo
+  // Chiude il pannello se era aperto per un altro elemento
+  if (!wasAlreadySelected) {
+    closePropsPanel();
+  }
 }
 
 function deselect() {

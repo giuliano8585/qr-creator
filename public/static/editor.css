@@ -222,15 +222,15 @@ body {
 /* ─── SELECTION HANDLES ──────────────────────────────────── */
 .selection-overlay {
   position: absolute;
-  inset: -6px;
-  border: 2px dashed rgba(168,85,247,0.9);
-  border-radius: 4px;
+  inset: -8px;
+  border: 2px dashed rgba(168,85,247,0.85);
+  border-radius: 6px;
   pointer-events: none;
 }
 
 .handle {
   position: absolute;
-  width: 22px; height: 22px;
+  width: 26px; height: 26px;
   background: white;
   border: 2px solid #a855f7;
   border-radius: 50%;
@@ -240,35 +240,111 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 10px;
+  font-size: 11px;
   color: #a855f7;
-  transition: transform 0.1s;
+  transition: transform 0.15s, box-shadow 0.15s;
+  box-shadow: 0 2px 8px rgba(0,0,0,0.35);
 }
-.handle:hover { transform: scale(1.2); }
+.handle:hover, .handle:active { transform: scale(1.25); box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
 
-.handle-tl { top: -11px; left: -11px; cursor: nwse-resize; }
-.handle-tr { top: -11px; right: -11px; cursor: nesw-resize; }
-.handle-bl { bottom: -11px; left: -11px; cursor: nesw-resize; }
-.handle-br { bottom: -11px; right: -11px; cursor: nwse-resize; }
+/* Angoli scala */
+.handle-tl { top: -13px; left: -13px; cursor: nwse-resize; }
+.handle-tr { top: -13px; right: -13px; cursor: nesw-resize; }
+.handle-bl { bottom: -13px; left: -13px; cursor: nesw-resize; }
+.handle-br { bottom: -13px; right: -13px; cursor: nwse-resize; }
+
+/* Ruota — sopra al centro */
 .handle-rotate {
-  top: -38px; left: 50%;
+  top: -42px; left: 50%;
   transform: translateX(-50%);
   background: #a855f7;
   color: white;
-  border-color: white;
+  border-color: #c084fc;
+  font-size: 14px;
 }
-.handle-rotate:hover { transform: translateX(-50%) scale(1.2); }
+.handle-rotate:hover  { transform: translateX(-50%) scale(1.25); }
+.handle-rotate:active { transform: translateX(-50%) scale(1.15); }
 
+/* Barra azioni sopra l'elemento (elimina + proprietà) */
+.handle-action-bar {
+  position: absolute;
+  top: -46px;
+  right: -13px;
+  display: flex;
+  gap: 5px;
+  pointer-events: all;
+}
+
+/* Elimina */
 .handle-delete {
-  top: -11px; left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  transform: none !important;
   background: #ef4444;
   color: white;
-  border-color: #ef4444;
+  border-color: #f87171;
+  font-size: 12px;
 }
-.handle-delete:hover { transform: translateX(-50%) scale(1.2); }
+.handle-delete:hover  { background: #dc2626; box-shadow: 0 4px 14px rgba(239,68,68,0.5); }
+.handle-delete:active { transform: scale(0.95) !important; }
 
-/* ─── TOOLBAR (strumenti) ────────────────────────────────── */
+/* Proprietà */
+.handle-props {
+  position: static;
+  transform: none !important;
+  background: #0ea5e9;
+  color: white;
+  border-color: #38bdf8;
+  font-size: 12px;
+}
+.handle-props:hover  { background: #0284c7; box-shadow: 0 4px 14px rgba(14,165,233,0.5); }
+.handle-props:active { transform: scale(0.95) !important; }
+
+/* ─── HINT TOOLTIP PRIMO TOCCO ───────────────────────────── */
+.el-hint {
+  position: absolute;
+  bottom: calc(100% + 14px);
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(14,165,233,0.95);
+  color: white;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 8px;
+  white-space: nowrap;
+  pointer-events: none;
+  z-index: 300;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+  animation: hintPop 0.25s ease both, hintFade 0.4s 1.6s ease forwards;
+}
+.el-hint::after {
+  content: '';
+  position: absolute;
+  top: 100%; left: 50%;
+  transform: translateX(-50%);
+  border: 5px solid transparent;
+  border-top-color: rgba(14,165,233,0.95);
+}
+@keyframes hintPop  { from{opacity:0;transform:translateX(-50%) scale(0.8)} to{opacity:1;transform:translateX(-50%) scale(1)} }
+@keyframes hintFade { to{opacity:0;transform:translateX(-50%) translateY(-6px)} }
+
+/* ─── LABEL TIPO ELEMENTO (badge) ────────────────────────── */
+.el-type-badge {
+  position: absolute;
+  top: -46px;
+  left: -13px;
+  background: rgba(30,30,40,0.9);
+  color: #a855f7;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 3px 8px;
+  border-radius: 6px;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+  pointer-events: none;
+  white-space: nowrap;
+  border: 1px solid #a855f730;
+}
 #toolbar {
   width: 62px;
   background: #1a1a24;
