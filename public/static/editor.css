@@ -120,8 +120,9 @@ body {
 #main-area {
   flex: 1;
   display: flex;
-  overflow: hidden;
+  overflow: visible;  /* ← non taglia gli handles */
   position: relative;
+  min-height: 0;
 }
 
 /* ─── CANVAS CONTAINER ───────────────────────────────────── */
@@ -130,13 +131,21 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 52px 16px 16px; /* padding top extra per handles che escono sopra */
   background: #0f0f14;
-  overflow: hidden;
+  overflow: visible;        /* ← handles devono uscire fuori */
   position: relative;
 }
 
 /* ─── PHONE FRAME ────────────────────────────────────────── */
+/* ─── PHONE FRAME CONTAINER ──────────────────────────────── */
+#phone-frame-wrapper {
+  position: relative;
+  width: 320px;
+  height: 568px;
+  flex-shrink: 0;
+}
+
 #phone-frame {
   width: 320px;
   height: 568px;
@@ -144,9 +153,9 @@ body {
   border-radius: 36px;
   border: 3px solid #333;
   box-shadow: 0 0 0 6px #222, 0 20px 60px rgba(0,0,0,0.6), inset 0 0 20px rgba(0,0,0,0.3);
-  position: relative;
+  position: absolute;
+  inset: 0;
   overflow: hidden;
-  flex-shrink: 0;
 }
 
 #phone-notch {
@@ -157,6 +166,15 @@ body {
   background: #222;
   border-radius: 0 0 14px 14px;
   z-index: 50;
+}
+
+/* ─── HANDLES LAYER (fuori dal canvas, sempre visibile) ──── */
+#handles-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 200;
+  overflow: visible;
 }
 
 /* ─── CANVAS (area di lavoro) ────────────────────────────── */
@@ -220,9 +238,14 @@ body {
 .el-sticker { font-size: 48px; line-height: 1; }
 
 /* ─── SELECTION HANDLES ──────────────────────────────────── */
-.selection-overlay {
+/*
+  Gli handles sono montati in #handles-layer (overflow:visible,
+  fuori dal canvas) → non vengono mai tagliati.
+  .selection-box = rettangolo tratteggiato attorno all'elemento.
+  Posizione e dimensioni calcolate in JS in coordinate phone-frame.
+*/
+.selection-box {
   position: absolute;
-  inset: -8px;
   border: 2px dashed rgba(168,85,247,0.85);
   border-radius: 6px;
   pointer-events: none;
@@ -230,7 +253,7 @@ body {
 
 .handle {
   position: absolute;
-  width: 26px; height: 26px;
+  width: 28px; height: 28px;
   background: white;
   border: 2px solid #a855f7;
   border-radius: 50%;
@@ -240,36 +263,34 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
+  font-size: 12px;
   color: #a855f7;
   transition: transform 0.15s, box-shadow 0.15s;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.35);
+  box-shadow: 0 2px 10px rgba(0,0,0,0.45);
+  z-index: 10;
 }
-.handle:hover, .handle:active { transform: scale(1.25); box-shadow: 0 4px 14px rgba(0,0,0,0.45); }
+.handle:hover  { transform: scale(1.25) !important; box-shadow: 0 4px 16px rgba(0,0,0,0.55); }
+.handle:active { transform: scale(1.1)  !important; }
 
-/* Angoli scala */
-.handle-tl { top: -13px; left: -13px; cursor: nwse-resize; }
-.handle-tr { top: -13px; right: -13px; cursor: nesw-resize; }
-.handle-bl { bottom: -13px; left: -13px; cursor: nesw-resize; }
-.handle-br { bottom: -13px; right: -13px; cursor: nwse-resize; }
+/* Angoli scala — posizionati in JS */
+.handle-tl { cursor: nwse-resize; }
+.handle-tr { cursor: nesw-resize; }
+.handle-bl { cursor: nesw-resize; }
+.handle-br { cursor: nwse-resize; }
 
-/* Ruota — sopra al centro */
+/* Ruota */
 .handle-rotate {
-  top: -42px; left: 50%;
-  transform: translateX(-50%);
   background: #a855f7;
   color: white;
   border-color: #c084fc;
-  font-size: 14px;
+  font-size: 15px;
+  cursor: grab;
 }
-.handle-rotate:hover  { transform: translateX(-50%) scale(1.25); }
-.handle-rotate:active { transform: translateX(-50%) scale(1.15); }
+.handle-rotate:active { cursor: grabbing; }
 
-/* Barra azioni sopra l'elemento (elimina + proprietà) */
+/* Action bar (elimina + proprietà) — posizionata in JS */
 .handle-action-bar {
   position: absolute;
-  top: -46px;
-  right: -13px;
   display: flex;
   gap: 5px;
   pointer-events: all;
@@ -278,62 +299,26 @@ body {
 /* Elimina */
 .handle-delete {
   position: static;
-  transform: none !important;
   background: #ef4444;
   color: white;
   border-color: #f87171;
-  font-size: 12px;
 }
-.handle-delete:hover  { background: #dc2626; box-shadow: 0 4px 14px rgba(239,68,68,0.5); }
-.handle-delete:active { transform: scale(0.95) !important; }
+.handle-delete:hover  { background: #dc2626 !important; box-shadow: 0 4px 14px rgba(239,68,68,0.6) !important; }
 
 /* Proprietà */
 .handle-props {
   position: static;
-  transform: none !important;
   background: #0ea5e9;
   color: white;
   border-color: #38bdf8;
-  font-size: 12px;
+  font-size: 14px;
 }
-.handle-props:hover  { background: #0284c7; box-shadow: 0 4px 14px rgba(14,165,233,0.5); }
-.handle-props:active { transform: scale(0.95) !important; }
+.handle-props:hover  { background: #0284c7 !important; box-shadow: 0 4px 14px rgba(14,165,233,0.6) !important; }
 
-/* ─── HINT TOOLTIP PRIMO TOCCO ───────────────────────────── */
-.el-hint {
-  position: absolute;
-  bottom: calc(100% + 14px);
-  left: 50%;
-  transform: translateX(-50%);
-  background: rgba(14,165,233,0.95);
-  color: white;
-  font-size: 10px;
-  font-weight: 700;
-  padding: 5px 10px;
-  border-radius: 8px;
-  white-space: nowrap;
-  pointer-events: none;
-  z-index: 300;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.3);
-  animation: hintPop 0.25s ease both, hintFade 0.4s 1.6s ease forwards;
-}
-.el-hint::after {
-  content: '';
-  position: absolute;
-  top: 100%; left: 50%;
-  transform: translateX(-50%);
-  border: 5px solid transparent;
-  border-top-color: rgba(14,165,233,0.95);
-}
-@keyframes hintPop  { from{opacity:0;transform:translateX(-50%) scale(0.8)} to{opacity:1;transform:translateX(-50%) scale(1)} }
-@keyframes hintFade { to{opacity:0;transform:translateX(-50%) translateY(-6px)} }
-
-/* ─── LABEL TIPO ELEMENTO (badge) ────────────────────────── */
+/* Badge tipo */
 .el-type-badge {
   position: absolute;
-  top: -46px;
-  left: -13px;
-  background: rgba(30,30,40,0.9);
+  background: rgba(20,20,32,0.92);
   color: #a855f7;
   font-size: 9px;
   font-weight: 800;
@@ -343,8 +328,62 @@ body {
   text-transform: uppercase;
   pointer-events: none;
   white-space: nowrap;
-  border: 1px solid #a855f730;
+  border: 1px solid rgba(168,85,247,0.3);
+  backdrop-filter: blur(4px);
 }
+
+/* ─── PREVIEW MODAL ──────────────────────────────────────── */
+#preview-modal {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,0.85);
+  backdrop-filter: blur(8px);
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 16px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.3s;
+}
+#preview-modal.open { opacity: 1; pointer-events: all; }
+
+#preview-phone {
+  width: 320px;
+  height: 568px;
+  border-radius: 36px;
+  border: 3px solid #555;
+  box-shadow: 0 0 0 6px #333, 0 20px 60px rgba(0,0,0,0.8);
+  overflow: hidden;
+  position: relative;
+  background: #000;
+  flex-shrink: 0;
+}
+
+#preview-iframe {
+  width: 100%;
+  height: 100%;
+  border: none;
+  border-radius: 33px;
+}
+
+.preview-close-btn {
+  background: rgba(255,255,255,0.12);
+  border: 1.5px solid rgba(255,255,255,0.2);
+  color: white;
+  padding: 10px 28px;
+  border-radius: 50px;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  font-family: inherit;
+}
+.preview-close-btn:hover { background: rgba(255,255,255,0.2); }
+
+/* ─── TOOLBAR ────────────────────────────────────────────── */
 #toolbar {
   width: 62px;
   background: #1a1a24;

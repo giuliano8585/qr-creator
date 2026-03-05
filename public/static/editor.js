@@ -89,12 +89,16 @@ function renderLayout() {
 
       <!-- CANVAS -->
       <div id="canvas-container">
-        <div id="phone-frame">
-          <div id="phone-notch"></div>
-          <div id="canvas">
-            <div id="canvas-bg"></div>
-            <div id="elements-layer"></div>
+        <div id="phone-frame-wrapper">
+          <div id="phone-frame">
+            <div id="phone-notch"></div>
+            <div id="canvas">
+              <div id="canvas-bg"></div>
+              <div id="elements-layer"></div>
+            </div>
           </div>
+          <!-- Handles layer: FUORI dal phone-frame (overflow:visible) -->
+          <div id="handles-layer"></div>
         </div>
       </div>
 
@@ -141,6 +145,16 @@ function renderLayout() {
       <div id="modal-box" onclick="e=>e.stopPropagation()">
         <div id="modal-content"></div>
       </div>
+    </div>
+
+    <!-- PREVIEW MODAL -->
+    <div id="preview-modal">
+      <div id="preview-phone">
+        <iframe id="preview-iframe" sandbox="allow-scripts allow-same-origin"></iframe>
+      </div>
+      <button class="preview-close-btn" onclick="window.EditorAPI.closePreview()">
+        ✕ Chiudi anteprima
+      </button>
     </div>
 
     <!-- PUBLISH OVERLAY -->
@@ -237,11 +251,18 @@ function renderCanvas() {
   const layer = document.getElementById('elements-layer');
   if (!layer) return;
   layer.innerHTML = '';
+  clearHandlesLayer();
 
   page.elements.forEach(el => {
     const node = buildEditorElement(el);
     layer.appendChild(node);
   });
+
+  // Se c'era un elemento selezionato, ri-disegna gli handles
+  if (STATE.selectedElement) {
+    const el = getElement(STATE.selectedElement);
+    if (el) requestAnimationFrame(() => addSelectionHandles(el));
+  }
 }
 
 function applyBackground(el, bg) {
@@ -260,7 +281,7 @@ function applyBackground(el, bg) {
 ══════════════════════════════════════════════════════════ */
 function buildEditorElement(el) {
   const wrapper = document.createElement('div');
-  wrapper.className = 'canvas-element' + (el.id === STATE.selectedElement ? ' selected' : '');
+  wrapper.className = 'canvas-element';   // mai più .selected qui
   wrapper.id = 'cel-' + el.id;
   wrapper.dataset.id = el.id;
   wrapper.style.cssText = `
@@ -335,10 +356,7 @@ function buildEditorElement(el) {
 
   wrapper.appendChild(inner);
 
-  // Aggiunge handles se selezionato
-  if (el.id === STATE.selectedElement) {
-    addSelectionHandles(wrapper, el);
-  }
+  // (handles gestiti separatamente in #handles-layer)
 
   // Touch/mouse events per drag
   setupDragEvents(wrapper, el.id);
@@ -347,76 +365,126 @@ function buildEditorElement(el) {
 }
 
 /* ══════════════════════════════════════════════════════════
-   SELECTION HANDLES
+   HANDLES LAYER — posizionati in coordinate phone-frame
+   fuori dal canvas (overflow:visible) → sempre visibili
 ══════════════════════════════════════════════════════════ */
-function addSelectionHandles(wrapper, el) {
-  const overlay = document.createElement('div');
-  overlay.className = 'selection-overlay';
 
-  // ── Badge tipo elemento (in alto a sinistra) ──────────────
+function clearHandlesLayer() {
+  const layer = document.getElementById('handles-layer');
+  if (layer) layer.innerHTML = '';
+}
+
+function addSelectionHandles(el) {
+  clearHandlesLayer();
+  const layer = document.getElementById('handles-layer');
+  if (!layer) return;
+
+  const node = document.getElementById('cel-' + el.id);
+  if (!node) return;
+
+  // Calcola bounding box dell'elemento in coordinate phone-frame
+  const frameRect  = document.getElementById('phone-frame').getBoundingClientRect();
+  const nodeRect   = node.getBoundingClientRect();
+
+  const x = nodeRect.left - frameRect.left;
+  const y = nodeRect.top  - frameRect.top;
+  const w = nodeRect.width;
+  const h = nodeRect.height;
+  const MARGIN = 8;   // gap tra elemento e rettangolo selezione
+
+  // ── Rettangolo tratteggiato ───────────────────────────────
+  const box = document.createElement('div');
+  box.className = 'selection-box';
+  box.id = 'selection-box';
+  box.style.cssText = `
+    left:   ${x - MARGIN}px;
+    top:    ${y - MARGIN}px;
+    width:  ${w + MARGIN*2}px;
+    height: ${h + MARGIN*2}px;
+  `;
+  layer.appendChild(box);
+
+  const HS = 14; // metà handle (28/2)
+  const cx = x + w/2;    // centro X
+  const cy = y + h/2;    // centro Y
+  const lx = x - MARGIN; // bordo sinistro box
+  const rx = x + w + MARGIN; // bordo destro box
+  const ty = y - MARGIN; // bordo top box
+  const by = y + h + MARGIN; // bordo bottom box
+
+  // ── Badge tipo (sopra-sinistra) ───────────────────────────
   const typeIcons = { text:'✍ Testo', image:'🖼 Foto', button:'👆 Bottone', sticker:'😊 Sticker' };
   const badge = document.createElement('div');
   badge.className = 'el-type-badge';
   badge.textContent = typeIcons[el.type] || el.type;
+  badge.style.cssText = `left:${lx}px; top:${ty - 22}px;`;
+  layer.appendChild(badge);
 
-  // ── Angoli scala ─────────────────────────────────────────
-  const tlHandle = makeHandle('handle-tl', '⤡', 'scale-tl');
-  const trHandle = makeHandle('handle-tr', '⤢', 'scale-tr');
-  const blHandle = makeHandle('handle-bl', '⤢', 'scale-bl');
-  const brHandle = makeHandle('handle-br', '⤡', 'scale-br');
+  // ── Ruota (sopra centro) ──────────────────────────────────
+  const rH = makeExtHandle('handle-rotate', '↻', 'rotate', el.id);
+  rH.style.cssText = `left:${cx - HS}px; top:${ty - 44}px;`;
+  layer.appendChild(rH);
 
-  // ── Ruota (sopra, centro) ─────────────────────────────────
-  const rHandle = makeHandle('handle-rotate', '↻', 'rotate');
+  // ── Scala angoli ─────────────────────────────────────────
+  const corners = [
+    { cls:'handle-tl', symbol:'⤡', x: lx - HS, y: ty - HS, action:'scale-tl' },
+    { cls:'handle-tr', symbol:'⤢', x: rx - HS, y: ty - HS, action:'scale-tr' },
+    { cls:'handle-bl', symbol:'⤢', x: lx - HS, y: by - HS, action:'scale-bl' },
+    { cls:'handle-br', symbol:'⤡', x: rx - HS, y: by - HS, action:'scale-br' },
+  ];
+  corners.forEach(({ cls, symbol, x: hx, y: hy, action }) => {
+    const h = makeExtHandle(cls, symbol, action, el.id);
+    h.style.cssText = `left:${hx}px; top:${hy}px;`;
+    layer.appendChild(h);
+  });
 
-  // ── Barra azioni (elimina + proprietà) in alto a destra ──
-  const actionBar = document.createElement('div');
-  actionBar.className = 'handle-action-bar';
+  // ── Action bar: elimina + props (sopra-destra) ────────────
+  const bar = document.createElement('div');
+  bar.className = 'handle-action-bar';
+  // posiziona la barra: allineata al bordo destro del box, sopra
+  bar.style.cssText = `right:${frameRect.width - rx + HS}px; top:${ty - 44}px;`;
+  // Nota: usiamo right perché il layer è relativo al wrapper
+  // Ricalcoliamo in termini di left
+  const barLeft = rx - HS - 5 - 28 - 5 - 28; // 2 bottoni + gap
+  bar.style.cssText = `left:${rx - HS*2 - 8}px; top:${ty - 44}px;`;
 
-  const dHandle = makeHandle('handle-delete', '✕', 'delete');
-  const pHandle = makeHandle('handle-props', '⚙', 'props');
-  // Tooltip sui bottoni
-  dHandle.title = 'Elimina';
-  pHandle.title = 'Proprietà';
+  const dH = makeExtHandle('handle-delete', '✕', 'delete', el.id);
+  dH.style.position = 'static';
+  const pH = makeExtHandle('handle-props', '⚙', 'props', el.id);
+  pH.style.position = 'static';
 
-  actionBar.appendChild(dHandle);
-  actionBar.appendChild(pHandle);
-
-  overlay.appendChild(badge);
-  overlay.appendChild(tlHandle);
-  overlay.appendChild(trHandle);
-  overlay.appendChild(blHandle);
-  overlay.appendChild(brHandle);
-  overlay.appendChild(rHandle);
-  overlay.appendChild(actionBar);
-
-  wrapper.appendChild(overlay);
+  bar.appendChild(dH);
+  bar.appendChild(pH);
+  layer.appendChild(bar);
 }
 
-function makeHandle(className, text, action) {
+function makeExtHandle(className, text, action, elId) {
   const h = document.createElement('div');
   h.className = 'handle ' + className;
   h.textContent = text;
   h.dataset.action = action;
+  h.dataset.elId = elId;
 
   const onStart = (e) => {
     e.stopPropagation();
     e.preventDefault();
-    const id = h.closest('.canvas-element').dataset.id;
-    if (action === 'delete') {
-      deleteElement(id);
-      return;
-    }
-    if (action === 'props') {
-      openPropsPanel(id);
-      return;
-    }
-    if (action === 'rotate') startRotate(e, id);
-    if (action.startsWith('scale')) startScale(e, id, action);
+    if (action === 'delete') { deleteElement(elId); return; }
+    if (action === 'props')  { openPropsPanel(elId); return; }
+    if (action === 'rotate') { startRotate(e, elId); return; }
+    if (action.startsWith('scale')) { startScale(e, elId, action); return; }
   };
 
-  h.addEventListener('mousedown', onStart, { passive: false });
+  h.addEventListener('mousedown',  onStart, { passive: false });
   h.addEventListener('touchstart', onStart, { passive: false });
   return h;
+}
+
+// Aggiorna posizione handles dopo drag/scale/rotate (senza ricostruirli)
+function updateHandlesPosition(elId) {
+  const el = getElement(elId);
+  if (!el || STATE.selectedElement !== elId) return;
+  // Ricostruisce gli handles con le nuove coordinate
+  addSelectionHandles(el);
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -489,6 +557,7 @@ function setupGlobalEvents() {
           node.style.left = el.x + 'px';
           node.style.top  = el.y + 'px';
         }
+        updateHandlesPosition(STATE.drag.id);
       }
     }
 
@@ -505,6 +574,7 @@ function setupGlobalEvents() {
       if (node) {
         node.style.transform = `rotate(${el.rotation || 0}deg) scale(${newScale})`;
       }
+      updateHandlesPosition(STATE.resize.id);
     }
 
     if (STATE.isRotating && STATE.rotate.id) {
@@ -519,16 +589,20 @@ function setupGlobalEvents() {
       if (node) {
         node.style.transform = `rotate(${el.rotation}deg) scale(${el.scale || 1})`;
       }
+      updateHandlesPosition(STATE.rotate.id);
     }
   };
 
   const onEnd = () => {
+    const activeId = STATE.drag.id || STATE.resize.id || STATE.rotate.id;
     STATE.isDragging  = false;
     STATE.isResizing  = false;
     STATE.isRotating  = false;
     STATE.drag.id     = null;
     STATE.resize.id   = null;
     STATE.rotate.id   = null;
+    // Aggiorna handles finali dopo rilascio
+    if (activeId) updateHandlesPosition(activeId);
   };
 
   document.addEventListener('mousemove', onMove, { passive: false });
@@ -589,32 +663,26 @@ function selectElement(id) {
   const wasAlreadySelected = STATE.selectedElement === id;
   STATE.selectedElement = id;
 
-  document.querySelectorAll('.canvas-element').forEach(n => {
-    n.classList.remove('selected');
-    n.querySelector('.selection-overlay')?.remove();
-  });
-
+  // Rimuovi .selected da tutti
+  document.querySelectorAll('.canvas-element').forEach(n => n.classList.remove('selected'));
   const node = document.getElementById('cel-' + id);
-  if (node) {
-    node.classList.add('selected');
-    const el = getElement(id);
-    if (el) addSelectionHandles(node, el);
+  if (node) node.classList.add('selected');
+
+  // Disegna handles nel layer esterno
+  const el = getElement(id);
+  if (el) {
+    // Piccolo delay per attendere il reflow del DOM dopo eventuali trasformazioni
+    requestAnimationFrame(() => addSelectionHandles(el));
   }
 
-  // Il pannello proprietà NON si apre automaticamente al tocco:
-  // l'utente deve premere l'icona ⚙ per aprirlo
-  // Chiude il pannello se era aperto per un altro elemento
-  if (!wasAlreadySelected) {
-    closePropsPanel();
-  }
+  // Chiude il pannello se cambia elemento
+  if (!wasAlreadySelected) closePropsPanel();
 }
 
 function deselect() {
   STATE.selectedElement = null;
-  document.querySelectorAll('.canvas-element').forEach(n => {
-    n.classList.remove('selected');
-    n.querySelector('.selection-overlay')?.remove();
-  });
+  document.querySelectorAll('.canvas-element').forEach(n => n.classList.remove('selected'));
+  clearHandlesLayer();
   closePropsPanel();
 }
 
@@ -1097,6 +1165,8 @@ function refreshEl() {
 
   const newNode = buildEditorElement(el);
   node.replaceWith(newNode);
+  // Ri-disegna handles nel layer esterno
+  requestAnimationFrame(() => addSelectionHandles(el));
 }
 
 /* ══════════════════════════════════════════════════════════
@@ -1376,8 +1446,43 @@ window.EditorAPI = {
   },
   previewSound,
   preview: () => {
-    const data = encodeURIComponent(JSON.stringify({ pages: STATE.pages }));
-    window.open('/preview?data=' + data, '_blank');
+    // Costruisce HTML inline del viewer e lo inietta nell'iframe
+    const projectData = JSON.stringify({ pages: STATE.pages });
+    const viewerCss   = '/static/viewer.css';
+    const viewerJs    = '/static/viewer.js';
+    const origin      = window.location.origin;
+
+    const html = `<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no">
+<title>Preview</title>
+<link href="https://fonts.googleapis.com/css2?family=Dancing+Script:wght@400;700&family=Pacifico&family=Nunito:wght@400;700&family=Fredoka+One&family=Poppins:wght@300;400;600;700&family=Bubblegum+Sans&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="${origin}${viewerCss}">
+</head>
+<body>
+<div id="viewer-app"></div>
+<script>window.PROJECT_DATA=${projectData};</script>
+<script src="${origin}${viewerJs}"></script>
+</body>
+</html>`;
+
+    const iframe = document.getElementById('preview-iframe');
+    if (iframe) {
+      iframe.srcdoc = html;
+    }
+    const modal = document.getElementById('preview-modal');
+    if (modal) modal.classList.add('open');
+  },
+  closePreview: () => {
+    const modal = document.getElementById('preview-modal');
+    if (modal) {
+      modal.classList.remove('open');
+      // Reset iframe
+      const iframe = document.getElementById('preview-iframe');
+      if (iframe) iframe.srcdoc = '';
+    }
   },
   closeModal,
 };
